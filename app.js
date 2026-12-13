@@ -978,6 +978,7 @@ const NAV_CONFIG = {
     { id: 'archive_stu', label: 'أرشيف الطلاب', icon: '📦' },
     { id: 'qrcards', label: 'بطاقات أولياء الأمور QR', icon: '🪪' },
     { id: 'staff', label: 'المعلمون والمستخدمون', icon: '👥' },
+    { id: 'grades', label: 'الدرجات وإعادة الفتح', icon: '📝' },
     { id: 'school', label: 'الفصول والمواد والمدرسة', icon: '🏫' },
     { id: 'reopen', label: 'إعادة فتح رصد اليوم', icon: '🔓' },
     { id: 'audit', label: 'سجل العمليات', icon: '🛡️' },
@@ -1138,7 +1139,7 @@ function renderApp() {
     teacher: { home: renderTeacherHome, daily: renderTeacherDaily, qrscan: renderTeacherQRScanner, grades: renderTeacherGrades, honors: renderHonorsAndCertificates, reports: renderTeacherReports, tpl: renderTeacherTemplates },
     agent: { home: renderAgentHome, control: renderMasterControlSheet, rep: renderBranchReport, rpt: renderRepeatedAbsences, cfg: renderWeightsConfig },
     manager: { home: renderManagerDashboard, control: renderMasterControlSheet, honors: renderHonorsAndCertificates, rep: renderBranchReport, rpt: renderRepeatedAbsences, notices: renderManagerNotices },
-    admin: { stu: renderAdminStudents, archive_stu: renderAdminArchivedStudents, qrcards: renderAdminQRCards, staff: renderAdminStaff, school: renderAdminSchoolSettings, reopen: renderAdminReopenDay, audit: renderAdminAudit, bak: renderAdminBackup }
+    admin: { stu: renderAdminStudents, archive_stu: renderAdminArchivedStudents, qrcards: renderAdminQRCards, staff: renderAdminStaff, grades: renderTeacherGrades, school: renderAdminSchoolSettings, reopen: renderAdminReopenDay, audit: renderAdminAudit, bak: renderAdminBackup }
   };
 
   viewEl.innerHTML = viewsMap[U.role][currentView]();
