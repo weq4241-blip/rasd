@@ -3472,6 +3472,7 @@ function renderAdminQRCards() {
 }
 
 function renderAdminStaff() {
+  const isTopAdmin = isProtectedAdmin(U);
   return `
     <div>
       <h1>إدارة المعلمين والمستخدمين</h1>
@@ -3513,11 +3514,13 @@ function renderAdminStaff() {
                     <span class="badge badge-blue" title="${escapeHtml(PROTECTED_ADMIN_MSG)}">🔒 أعلى مسؤول — محمي</span>
                   ` : `
                     ${hasExternalEmail ? `<button class="btn btn-secondary btn-sm" onclick="handleResetUserPassword(${u.id})">🔑 إرسال رابط استعادة</button>` : ''}
+                    ${isTopAdmin ? `<button class="btn btn-primary btn-sm" onclick="handleResetUserPassword(${u.id})">🔑 كلمة مرور جديدة</button>` : ''}
                     ${u.id !== U.id ? `
                       <button class="btn ${isActive ? 'btn-danger' : 'btn-primary'} btn-sm" onclick="handleToggleUserActive(${u.id})">
                         ${isActive ? 'إيقاف' : 'تفعيل'}
                       </button>
                     ` : ''}
+                    ${isTopAdmin && u.id !== U.id ? `<button class="btn btn-danger btn-sm" onclick="handleDeleteStaffUser(${u.id})">🗑 حذف الحساب</button>` : ''}
                   `}
                 </td>
               </tr>
@@ -3578,7 +3581,57 @@ function renderAdminStaff() {
       <div class="${state.msg && state.msg[0] === '!' ? 'error-msg' : 'ok-msg'}">${escapeHtml((state.msg || '').replace(/^!/, ''))}</div>
       <button class="btn btn-primary" onclick="handleCreateStaffUser()">إنشاء الحساب في Firebase Auth وحفظه</button>
     </div>
+
+    ${renderPasswordOnceOverlay()}
   `;
+}
+
+// عرض كلمة المرور الجديدة مرة واحدة فقط (لا تُخزَّن في القاعدة ولا في التخزين المحلي)
+function renderPasswordOnceOverlay() {
+  if (!state.pwReveal) return '';
+  const r = state.pwReveal;
+  return `
+    <div style="position:fixed; inset:0; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; z-index:9999; padding:20px;">
+      <div class="kpi-card" style="max-width:540px; width:100%; background:#fff; margin:0;">
+        <h2>🔑 كلمة مرور جديدة</h2>
+        <p class="helper-text">الحساب: <strong>${escapeHtml(r.name)}</strong> — اسم الدخول: <span dir="ltr" style="font-family:monospace;">${escapeHtml(r.login)}</span></p>
+        <div style="font-family:monospace; font-size:24px; direction:ltr; text-align:center; padding:16px; background:#f4f9fb; border:1px dashed #2a7f9e; border-radius:8px; letter-spacing:1px; user-select:all;">${escapeHtml(r.password)}</div>
+        <div class="error-msg">تظهر هذه الكلمة الآن فقط، ولا تُحفظ في أي مكان. انسخها وسلّمها لصاحب الحساب قبل إغلاق النافذة.</div>
+        <div style="display:flex; gap:10px; margin-top:12px;">
+          <button class="btn btn-primary" onclick="copyPasswordOnce()">📋 نسخ كلمة المرور</button>
+          <button class="btn btn-secondary" onclick="state.pwReveal=null; renderApp();">إغلاق</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function copyPasswordOnce() {
+  const r = state.pwReveal;
+  if (!r) return;
+  const done = () => { state.msg = '✓ تم نسخ كلمة المرور — سلّمها لصاحب الحساب الآن'; renderApp(); };
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(r.password).then(done).catch(() => { state.msg = '!انسخ الكلمة يدوياً من المربع'; renderApp(); });
+      return;
+    }
+  } catch (e) {}
+  state.msg = '!انسخ الكلمة يدوياً من المربع';
+  renderApp();
+}
+
+// كلمة مرور مؤقتة قوية (١٢ حرفاً + ٤ أرقام)
+function generateTempPassword() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  let out = '';
+  try {
+    const buf = new Uint32Array(12);
+    (window.crypto || window.msCrypto).getRandomValues(buf);
+    for (let i = 0; i < 12; i++) out += chars[buf[i] % chars.length];
+  } catch (e) {
+    for (let i = 0; i < 12; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out + '#' + Math.floor(1000 + Math.random() * 9000);
 }
 
 // الملاحظات ٣، ١٧، ١٩، ٢٢: منع إنشاء المعلم بلا فصول، التحقق من قوة كلمة المرور، وحجز السجل قبل Auth
@@ -3630,10 +3683,13 @@ async function handleCreateStaffUser() {
     try {
       const authUid = await firebaseCreateStaffAuthAccount(login, pw);
       newUser.authUid = authUid;
+      newUser.authEmail = staffLoginToEmail(login);
       delete newUser.pendingAuth;
+      const staffEntry = { id: login, role };
+      if (role === 'teacher') { staffEntry.subjId = Number(newUser.subjId || 1); staffEntry.classIds = checkedClasses; }
       const auditPatch = buildAuditPatch('المستخدمون', 'إضافة ' + ROLE_TITLES[role], '—', name + ' (' + login + ')');
       state.msg = 'تم إنشاء حساب (' + name + ') في Firebase Auth بنجاح (سيُطلب منه تغيير كلمة المرور عند أول دخول)';
-      queuePatchWrite({ [`users/${userId}`]: newUser, ...auditPatch }, true);
+      queuePatchWrite({ [`users/${userId}`]: newUser, [`staffIndex/${authUid}`]: staffEntry, ...auditPatch }, true);
     } catch (authErr) {
       if (authErr.message === 'EMAIL_EXISTS') {
         state.msg = '!البريد/اسم الدخول موجود مسبقاً في Firebase Auth. تم حفظ السجل بحالة معلقة ويمكنك ربطه أو حذف السجل.';
@@ -3658,6 +3714,8 @@ async function handleResetUserPassword(uid) {
     if (!u) return;
     if (isProtectedAdmin(u)) { state.msg = '!' + PROTECTED_ADMIN_MSG; renderApp(); return; }
     const email = staffLoginToEmail(u.login);
+
+    // حساب ببريد خارجي: يبقى خيار إرسال رابط الاستعادة
     if (!email.endsWith(`@${STAFF_EMAIL_DOMAIN}`)) {
       const sent = await firebaseSendPasswordReset(email);
       if (sent) {
@@ -3667,14 +3725,104 @@ async function handleResetUserPassword(uid) {
         renderApp();
         return;
       }
+      state.msg = '!تعذر إرسال رابط الاستعادة لهذا البريد';
+      renderApp();
+      return;
     }
-    state.msg = '!هذا الحساب داخلي ولا يملك بريداً خارجياً لاستقبال رابط الاستعادة';
+
+    // الحسابات الداخلية: إعادة تعيين بكلمة مرور مؤقتة — مقصورة على أعلى مسؤول النظام
+    if (!isProtectedAdmin(U)) {
+      state.msg = '!إعادة تعيين كلمة المرور مقصورة على أعلى مسؤول النظام';
+      renderApp();
+      return;
+    }
+    if (!confirm(`إعادة تعيين كلمة المرور للحساب: ${u.name} (${u.login})؟\nستظهر كلمة المرور الجديدة مرة واحدة فقط.`)) return;
+
+    state.msg = 'جارٍ إنشاء كلمة مرور جديدة...';
+    renderApp();
+
+    const tempPw = generateTempPassword();
+    let rev = Number(u.authRev || 0) + 1;
+    let created = null;
+    for (let attempt = 0; attempt < 3 && !created; attempt++) {
+      const altEmail = `${String(u.login).toLowerCase()}.r${rev}@${STAFF_EMAIL_DOMAIN}`;
+      try {
+        const newUid = await firebaseCreateStaffAuthAccount(altEmail, tempPw);
+        created = { uid: newUid, email: altEmail, rev };
+      } catch (e) {
+        if (e.message === 'EMAIL_EXISTS') { rev++; continue; }
+        throw e;
+      }
+    }
+    if (!created) throw new Error('تعذر إنشاء هوية جديدة للحساب — حاول مرة أخرى');
+
+    const oldUid = u.authUid || null;
+    u.authUid = created.uid;
+    u.authEmail = created.email;
+    u.authRev = created.rev;
+    u.mustChangePw = true;
+
+    const staffEntry = { id: u.login, role: u.role };
+    if (u.role === 'teacher') {
+      staffEntry.subjId = Number(u.subjId || 1);
+      staffEntry.classIds = Array.isArray(u.classIds) ? u.classIds : [];
+    }
+    const patch = {
+      [`users/${u.id}/authUid`]: created.uid,
+      [`users/${u.id}/authEmail`]: created.email,
+      [`users/${u.id}/authRev`]: created.rev,
+      [`users/${u.id}/mustChangePw`]: true,
+      [`loginAuth/${staffLoginKey(u.login)}`]: created.email,
+      [`staffIndex/${created.uid}`]: staffEntry,
+      ...buildAuditPatch('المستخدمون', 'إعادة تعيين كلمة المرور', u.login, 'تم')
+    };
+    if (oldUid && oldUid !== created.uid) patch[`staffIndex/${oldUid}`] = null;
+    queuePatchWrite(patch, true);
+
+    state.pwReveal = { login: u.login, name: u.name, password: tempPw };
+    state.msg = '✓ تم إنشاء كلمة مرور جديدة — انسخها الآن، لن تظهر مرة أخرى';
     renderApp();
   } catch (err) {
-    state.msg = '!' + err.message;
+    state.msg = '!' + (err.message || 'تعذر إعادة تعيين كلمة المرور');
     renderApp();
   }
 }
+
+// حذف حساب مستخدم — لأعلى مسؤول النظام فقط، ولا يشمل حسابه هو
+function handleDeleteStaffUser(uid) {
+  try {
+    assertCanWrite('admin_manage');
+    const u = DB.users.find(x => x.id == uid);
+    if (!u) return;
+    if (!isProtectedAdmin(U)) { state.msg = '!حذف الحسابات مقصور على أعلى مسؤول النظام'; renderApp(); return; }
+    if (isProtectedAdmin(u)) { state.msg = '!' + PROTECTED_ADMIN_MSG; renderApp(); return; }
+    if (String(u.id) === String(U.id)) { state.msg = '!لا يمكنك حذف حسابك الحالي'; renderApp(); return; }
+
+    const typed = prompt(`حذف نهائي للحساب: ${u.name} (${u.login}).\nاكتب اسم الدخول للتأكيد:`);
+    if (typed === null) return;
+    if (String(typed).trim().toLowerCase() !== String(u.login).trim().toLowerCase()) {
+      state.msg = '!اسم الدخول غير مطابق — لم يتم حذف الحساب';
+      renderApp();
+      return;
+    }
+
+    const patch = {
+      [`users/${u.id}`]: null,
+      [`loginAuth/${staffLoginKey(u.login)}`]: null,
+      ...buildAuditPatch('المستخدمون', 'حذف حساب مستخدم', u.login, 'محذوف')
+    };
+    if (u.authUid) patch[`staffIndex/${u.authUid}`] = null;
+
+    DB.users = DB.users.filter(x => String(x.id) !== String(u.id));
+    queuePatchWrite(patch, true);
+    state.msg = `✓ تم حذف حساب: ${u.name} — لن يستطيع الدخول إلى النظام`;
+    renderApp();
+  } catch (err) {
+    state.msg = '!' + (err.message || 'تعذر حذف الحساب');
+    renderApp();
+  }
+}
+
 
 // الملاحظة ٣: تفعيل/إيقاف المستخدم بمفتاح السجل users/<uid>/active
 function handleToggleUserActive(uid) {
