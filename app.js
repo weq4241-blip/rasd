@@ -3509,7 +3509,8 @@ function renderAdminStaff() {
                 <td>${escapeHtml(ROLE_TITLES[u.role] || u.role)}</td>
                 <td style="font-size:15px;">${subjStr}${escapeHtml(assignedClasses)}</td>
                 <td>${isActive ? statusBadge('نشط', 'green') : statusBadge('موقوف', 'red')}</td>
-                <td style="display:flex; gap:6px; flex-wrap:wrap;">
+                <td style="min-width:250px; vertical-align:middle;">
+                  <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
                   ${isProtectedAdmin(u) ? `
                     <span class="badge badge-blue" title="${escapeHtml(PROTECTED_ADMIN_MSG)}">🔒 أعلى مسؤول — محمي</span>
                   ` : `
@@ -3522,6 +3523,7 @@ function renderAdminStaff() {
                     ` : ''}
                     ${isTopAdmin && u.id !== U.id ? `<button class="btn btn-danger btn-sm" onclick="handleDeleteStaffUser(${u.id})">🗑 حذف الحساب</button>` : ''}
                   `}
+                  </div>
                 </td>
               </tr>
             `;
