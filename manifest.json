@@ -1,0 +1,24 @@
+{
+  "name": "نظام رصد السحابي — إدارة الغياب والدرجات",
+  "short_name": "رصد",
+  "description": "نظام سحابي متكامل لإدارة غياب الطلاب ودرجاتهم وتقارير المدرسة",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#12283A",
+  "theme_color": "#12283A",
+  "orientation": "any",
+  "dir": "rtl",
+  "lang": "ar",
+  "icons": [
+    {
+      "src": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'><rect width='192' height='192' rx='36' fill='%2312283A'/><rect x='24' y='24' width='144' height='144' rx='24' fill='%231FB5AD'/><text x='96' y='128' font-size='100' font-family='Arial,sans-serif' font-weight='bold' text-anchor='middle' fill='%2312283A'>ر</text></svg>",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='96' fill='%2312283A'/><rect x='64' y='64' width='384' height='384' rx='64' fill='%231FB5AD'/><text x='256' y='340' font-size='260' font-family='Arial,sans-serif' font-weight='bold' text-anchor='middle' fill='%2312283A'>ر</text></svg>",
+      "sizes": "512x512",
+      "type": "image/svg+xml"
+    }
+  ]
+}

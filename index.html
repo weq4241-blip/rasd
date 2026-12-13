@@ -3,7 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#12283A">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>نظام «رصد» السحابي — إدارة غياب الطلاب ودرجاتهم</title>
+  <link rel="manifest" href="manifest.json">
   <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -21,13 +25,16 @@
           <p style="margin-top: 14px; font-size: 20px; font-weight: 700; color: #fff;">
             نظام إدارة غياب الطلاب ودرجاتهم
           </p>
-          <p style="margin-top: 20px; font-size: 16px; color: rgba(255,255,255,0.85); line-height: 1.9;">
-            • سجّل حضور فصلك في أقل من دقيقة بلمسة واحدة أو بلوحة المفاتيح.<br>
-            • حساب تلقائي للمجاميع والتقديرات وتصدير كشوف Excel و PDF.<br>
-            • مزامنة سحابية فورية بين الكمبيوتر والموبايل.<br>
-            • إشعارات واتساب سريعة وطباعة بطاقات QR لأولياء الأمور.<br>
-            • منفذ اطلاع خاص لولي الأمر برقم الجلوس والكود.
+          <p style="margin-top: 18px; font-size: 16px; color: rgba(255,255,255,0.88); line-height: 1.85;">
+            • رصد الحضور باليوم أو الحصة بلمسة واحدة أو لوحة المفاتيح.<br>
+            • تعدد المواد وشيت الكنترول المجمع وشهادات التقدير الفورية.<br>
+            • كشف ذكي للتدخل المبكر والطلاب المعرضين للتعثر.<br>
+            • بوابة ولي أمر تفاعلية لمتابعة الأبناء وإرسال الأعذار.<br>
+            • يعمل كتطبيق موبايل (PWA) بمزامنة سحابية لحظية.
           </p>
+          <button id="pwa-install-btn" class="btn btn-primary" style="display:none; margin-top:16px; width:100%;" onclick="installPWAApp()">
+            📲 تثبيت تطبيق «رصد» على جهازك
+          </button>
         </div>
 
         <div style="border-top: 1px solid rgba(255,255,255,0.18); padding-top: 16px; font-size: 15px; color: #cfe0e6;">
@@ -80,7 +87,7 @@
           <div class="form-group">
             <label>كود الدخول <span class="required-star">*</span></label>
             <input type="text" id="parent-code" class="form-control" inputmode="numeric" maxlength="6" value="472910" placeholder="مثال: 472910" required>
-            <div class="helper-text">الكود المكون من ٦ أرقام الصادر من المدرسة (لا يحتاج ولي الأمر حساباً)</div>
+            <div class="helper-text">الكود المكون من ٦ أرقام الصادر من المدرسة</div>
             <div class="error-msg" id="parent-login-error"></div>
           </div>
 
@@ -131,5 +138,12 @@
 
   <script src="db.js"></script>
   <script src="app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
 </body>
 </html>

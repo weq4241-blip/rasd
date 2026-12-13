@@ -4,7 +4,7 @@
 // =========================================================================
 
 const FIREBASE_DB_URL = "https://rased-school-default-rtdb.europe-west1.firebasedatabase.app/rasd_v2.json";
-const LOCAL_CACHE_KEY = "RASD_CLOUD_CACHE_V2";
+const LOCAL_CACHE_KEY = "RASD_CLOUD_CACHE_V3";
 
 const AR_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
 const toAr = x => x === null || x === undefined ? '' : String(x).replace(/\d/g, d => AR_DIGITS[d]);
@@ -48,9 +48,15 @@ function generateSeedDatabase() {
     ps: [],
     closed: {},
     rec: [],
+    periodRec: [],
+    excuseReqs: [],
+    notices: [
+      { id: 1, title: 'موعد اعتماد درجات الشهر الأول', body: 'يرجى من جميع السادة المعلمين استكمال رصد التقييم الأسبوعي والنشاط قبل نهاية يوم الخميس.', by: 'أ. سامي عبد الحكيم', date: TODAY, ackBy: [] }
+    ],
+    archives: [],
     ass: [],
     audit: [
-      { t: Date.now(), u: 'م. هالة فتحي', tb: 'تهيئة السحابة', f: 'النظام', o: '—', n: 'تشغيل قاعدة البيانات السحابية لمدرسة النور الإعدادية' }
+      { t: Date.now(), u: 'م. هالة فتحي', tb: 'تهيئة السحابة', f: 'النظام', o: '—', n: 'تشغيل الإصدار المتكامل لنظام رصد' }
     ],
     issued: [],
     seq: 5000,
@@ -76,7 +82,16 @@ function generateSeedDatabase() {
       { min: 0, n: 'ضعيف' }
     ],
     rules: { abs: 2, late: 1 },
-    set: { excExcl: false, limit: 15, termStart: addDays(TODAY, -59), schoolName: 'مدرسة النور الإعدادية', academicYear: '٢٠٢٦ / ٢٠٢٧' },
+    set: {
+      excExcl: false,
+      limit: 15,
+      termStart: addDays(TODAY, -59),
+      schoolName: 'مدرسة النور الإعدادية',
+      academicYear: '٢٠٢٦ / ٢٠٢٧',
+      timeLockEnabled: false,
+      lockStart: '07:00',
+      lockEnd: '15:00'
+    },
     days: [],
     tpl: [
       { id: 1, type: 'g', name: 'نموذج المدرسة الرسمي', ver: 1, weeks: 3, rows: 0, pr: 30, head: 'مدرسة النور الإعدادية — إدارة غياب الطلاب ودرجاتهم «رصد»', foot: 'توقيع المعلم|اعتماد الوكيل|مدير المدرسة' },
@@ -136,12 +151,15 @@ function generateSeedDatabase() {
 
     const a = Math.max(0.4, 0.55 + rand() * 0.45 - (s.chronic ? 0.15 : 0));
     const sc = (t, mx) => Math.round(mx * Math.min(1, Math.max(0, a + (rand() - 0.5) * 0.25)));
-    [1, 2, 3].forEach(w => db.ass.push({ sid: s.id, t: 1, wk: w, sc: sc(1, 10), date: addDays(TODAY, -7 * (4 - w)) }));
-    db.ass.push(
-      { sid: s.id, t: 3, wk: 1, sc: sc(3, 10), date: addDays(TODAY, -9) },
-      { sid: s.id, t: 4, wk: 1, sc: sc(4, 20), date: addDays(TODAY, -14) },
-      { sid: s.id, t: 5, wk: 1, sc: sc(5, 40), date: addDays(TODAY, -5) }
-    );
+    [1, 2, 3].forEach(subjId => {
+      const shift = subjId === 1 ? 0 : (subjId === 2 ? 1 : -1);
+      [1, 2, 3].forEach(w => db.ass.push({ sid: s.id, subjId, t: 1, wk: w, sc: Math.min(10, Math.max(0, sc(1, 10) + shift)), date: addDays(TODAY, -7 * (4 - w)) }));
+      db.ass.push(
+        { sid: s.id, subjId, t: 3, wk: 1, sc: Math.min(10, Math.max(0, sc(3, 10) + shift)), date: addDays(TODAY, -9) },
+        { sid: s.id, subjId, t: 4, wk: 1, sc: Math.min(20, Math.max(0, sc(4, 20) + shift)), date: addDays(TODAY, -14) },
+        { sid: s.id, subjId, t: 5, wk: 1, sc: Math.min(40, Math.max(0, sc(5, 40) + shift * 2)), date: addDays(TODAY, -5) }
+      );
+    });
   });
 
   db.classes.forEach(c => db.days.forEach(d => {
@@ -160,6 +178,8 @@ function generateCleanSchoolDatabase(schoolName, academicYear) {
   db.parents = [];
   db.ps = [];
   db.rec = [];
+  db.periodRec = [];
+  db.excuseReqs = [];
   db.ass = [];
   db.closed = {};
   db.issued = [];
@@ -238,6 +258,13 @@ async function initCloudDB() {
         cloudData.parents = Object.values(cloudData.parents || {});
         cloudData.ps = Object.values(cloudData.ps || {});
         cloudData.rec = Object.values(cloudData.rec || {});
+        cloudData.periodRec = Object.values(cloudData.periodRec || {});
+        cloudData.excuseReqs = Object.values(cloudData.excuseReqs || {});
+        cloudData.notices = Object.values(cloudData.notices || {}).map(n => ({
+          ...n,
+          ackBy: n.ackBy ? Object.values(n.ackBy) : []
+        }));
+        cloudData.archives = Object.values(cloudData.archives || {});
         cloudData.ass = Object.values(cloudData.ass || {});
         cloudData.audit = Object.values(cloudData.audit || {});
         cloudData.issued = Object.values(cloudData.issued || {});
@@ -263,7 +290,6 @@ async function initCloudDB() {
     schoolEl.textContent = DB.set.schoolName;
   }
 
-  // دعم فتح رابط ولي الأمر مباشرة عبر QR Code (?seat=1023&code=472910)
   const params = new URLSearchParams(window.location.search);
   const qSeat = params.get('seat');
   const qCode = params.get('code');

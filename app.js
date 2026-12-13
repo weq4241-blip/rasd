@@ -1,21 +1,24 @@
 // =========================================================================
-// نظام «رصد» السحابي المتكامل — الإصدار النهائي الشامل (app.js)
-// يشمل: إدارة المدرسين والحسابات + إشعارات واتساب + بطاقات QR + تصدير Excel/CSV
+// نظام «رصد» السحابي المتكامل — الإصدار الكامل بجميع الإضافات الذكية (app.js)
 // =========================================================================
 
 let U = null;
 let P = null;
 let currentView = 'home';
+let deferredPrompt = null;
 let state = {
   cid: 3,
+  subjFilter: 1,
   tid: 1,
   wk: 4,
+  period: 0, // 0 = رصد اليوم الكامل، 1..7 = رقم الحصة الدراسية
   rp: 'g',
   tp: {},
   tty: 'g',
   tid2: 0,
   searchQuery: '',
   focusedRowIdx: 0,
+  certSid: null,
   und: [],
   msg: '',
   err: '',
@@ -25,7 +28,28 @@ let state = {
   impTxt: ''
 };
 
-// دوال مساعدة
+// =========================================================================
+// دعم تثبيت التطبيق على الموبايل والكمبيوتر (PWA Install)
+// =========================================================================
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredPrompt = e;
+  const btn = document.getElementById('pwa-install-btn');
+  if (btn) btn.style.display = 'inline-flex';
+});
+
+async function installPWAApp() {
+  if (!deferredPrompt) return;
+  deferredPrompt.prompt();
+  await deferredPrompt.userChoice;
+  deferredPrompt = null;
+  const btn = document.getElementById('pwa-install-btn');
+  if (btn) btn.style.display = 'none';
+}
+
+// =========================================================================
+// دوال الحساب والبيانات الأساسية (مع دعم تعدد المواد الدراسية)
+// =========================================================================
 const getCls = id => DB.classes.find(c => c.id == id) || DB.classes[0];
 const getStu = id => DB.students.find(s => s.id == id);
 const getEnr = sid => DB.enr.find(e => e.sid == sid);
@@ -57,22 +81,22 @@ const attScore = sid => Math.max(0, 10 - absCount(sid, addDays(TODAY, -29)) * DB
 const getWeight = t => (DB.wts.find(w => w.t == t) || { w: 0 }).w;
 const getGradeLabel = x => (DB.grades.find(g => x >= g.min) || { n: 'ضعيف' }).n;
 
-function calcTypePoints(sid, t) {
+function calcTypePoints(sid, t, subjId = 1) {
   let p;
   if (t.id == 2) {
     p = attScore(sid) / t.max;
   } else {
-    const entries = DB.ass.filter(a => a.sid == sid && a.t == t.id);
+    const entries = DB.ass.filter(a => a.sid == sid && a.t == t.id && (a.subjId || 1) == subjId);
     if (!entries.length) return null;
     p = entries.reduce((s, a) => s + a.sc / t.max, 0) / entries.length;
   }
   return p * getWeight(t.id);
 }
 
-function calcStudentTotal(sid) {
+function calcStudentTotal(sid, subjId = 1) {
   let tot = 0, miss = 0;
   DB.types.forEach(t => {
-    const p = calcTypePoints(sid, t);
+    const p = calcTypePoints(sid, t, subjId);
     if (p == null) miss++;
     else tot += p;
   });
@@ -80,24 +104,90 @@ function calcStudentTotal(sid) {
   return { tot, miss, g: getGradeLabel(tot) };
 }
 
+function calcStudentAllSubjects(sid) {
+  const subjects = DB.subj || [{ id: 1, name: 'رياضيات' }];
+  const perSubj = subjects.map(sub => ({
+    subjId: sub.id,
+    subjName: sub.name,
+    ...calcStudentTotal(sid, sub.id)
+  }));
+  const grandTotal = Math.round(perSubj.reduce((s, x) => s + x.tot, 0) * 10) / 10;
+  const maxPossible = subjects.length * 100;
+  const pct = maxPossible ? Math.round((grandTotal / maxPossible) * 1000) / 10 : 0;
+  return { perSubj, grandTotal, maxPossible, pct, g: getGradeLabel(pct) };
+}
+
 const avgArr = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
-const classAvg = cid => {
+const classAvg = (cid, subjId = 1) => {
   const ro = roster(cid);
-  return ro.length ? avgArr(ro.map(s => calcStudentTotal(s.id).tot)) : 0;
+  return ro.length ? avgArr(ro.map(s => calcStudentTotal(s.id, subjId).tot)) : 0;
 };
+
 const frequentAbsentees = () => DB.students
   .filter(s => s.st === 'نشط')
   .map(s => ({ s, p: absPct(s.id), a: absCount(s.id) }))
   .filter(x => x.p > DB.set.limit)
   .sort((a, b) => b.p - a.p);
 
+function detectAtRiskStudents() {
+  const active = DB.students.filter(s => s.st === 'نشط');
+  return active.map(s => {
+    const abP = absPct(s.id);
+    const subjId = (U && U.subjId) ? U.subjId : 1;
+    const sc = calcStudentTotal(s.id, subjId).tot;
+    const reasons = [];
+    if (abP >= Math.max(8, DB.set.limit - 5) && abP <= DB.set.limit) reasons.push(`اقتراب الغياب من الحد (٪${fmtDec(abP)})`);
+    if (abP > DB.set.limit) reasons.push(`تجاوز حد الغياب (٪${fmtDec(abP)})`);
+    if (sc < 65) reasons.push(`انخفاض التحصيل الدراسي (${fmtDec(sc)} / ١٠٠)`);
+    const riskScore = (abP * 2) + Math.max(0, 75 - sc);
+    return { s, abP, sc, reasons, riskScore };
+  }).filter(x => x.reasons.length >= 2 || (x.abP >= 10 && x.sc < 70))
+    .sort((a, b) => b.riskScore - a.riskScore);
+}
+
+function detectPeriodDropouts() {
+  const pRecs = (DB.periodRec || []).filter(r => r.date === TODAY);
+  const byStudent = {};
+  pRecs.forEach(r => {
+    byStudent[r.sid] = byStudent[r.sid] || [];
+    byStudent[r.sid].push(r);
+  });
+  const alerts = [];
+  Object.keys(byStudent).forEach(sid => {
+    const list = byStudent[sid].sort((a, b) => a.period - b.period);
+    const wasPresent = list.find(x => x.st === 'حاضر' || x.st === 'متأخر');
+    const laterAbsent = list.find(x => x.st === 'غائب' && wasPresent && x.period > wasPresent.period);
+    if (wasPresent && laterAbsent) {
+      alerts.push({
+        s: getStu(Number(sid)),
+        presentPeriod: wasPresent.period,
+        absentPeriod: laterAbsent.period
+      });
+    }
+  });
+  return alerts.filter(x => x.s);
+}
+
 const lastAbsenceDate = sid => {
   const r = DB.rec.filter(r => r.sid == sid && (r.st === 'غائب' || r.st === 'بعذر')).sort((a, b) => b.date.localeCompare(a.date))[0];
   return r ? r.date : null;
 };
 
-const todayRec = sid => DB.rec.find(r => r.sid == sid && r.date === TODAY);
+const todayRec = sid => {
+  if (state.period > 0) {
+    return (DB.periodRec || []).find(r => r.sid == sid && r.date === TODAY && r.period == state.period);
+  }
+  return DB.rec.find(r => r.sid == sid && r.date === TODAY);
+};
+
 const isClassClosed = (c, d = TODAY) => !!DB.closed[c + '_' + d];
+
+function isTimeLockedNow() {
+  if (!DB.set || !DB.set.timeLockEnabled) return false;
+  const now = new Date();
+  const hhmm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+  return hhmm < (DB.set.lockStart || '07:00') || hhmm > (DB.set.lockEnd || '15:00');
+}
 
 function auditLog(tb, f, o, nw) {
   DB.audit.push({
@@ -108,7 +198,7 @@ function auditLog(tb, f, o, nw) {
 }
 
 // =========================================================================
-// دوال الإضافات الذكية (واتساب لولي الأمر + تصدير Excel/CSV)
+// دوال واتساب وتصدير Excel (CSV)
 // =========================================================================
 function buildWhatsAppLinkForStudent(sid) {
   const s = getStu(sid);
@@ -129,7 +219,7 @@ function buildWhatsAppLinkForStudent(sid) {
 
   let phoneClean = (par && par.phone ? par.phone : '').replace(/\D/g, '');
   if (phoneClean.startsWith('01') && phoneClean.length === 11) {
-    phoneClean = '2' + phoneClean; // إضافة كود مصر الدولي تلقائياً
+    phoneClean = '2' + phoneClean;
   }
   const baseWa = phoneClean ? `https://wa.me/${phoneClean}` : `https://wa.me/`;
   return `${baseWa}?text=${encodeURIComponent(msg)}`;
@@ -149,27 +239,52 @@ function downloadCSVFile(filename, rowsArray) {
   URL.revokeObjectURL(url);
 }
 
-function exportGradesExcelCSV(cid) {
+function exportGradesExcelCSV(cid, subjId = 1) {
   const cls = getCls(cid);
   const ro = roster(cid);
   const headers = ['م', 'اسم الطالب', 'رقم الجلوس', ...DB.types.map(t => `${t.name} (${getWeight(t.id)}%)`), 'المجموع الموزون (100)', 'التقدير'];
   const rows = [headers];
   ro.forEach((s, idx) => {
-    const c = calcStudentTotal(s.id);
+    const c = calcStudentTotal(s.id, subjId);
     rows.push([
       idx + 1,
       s.name,
       getEnr(s.id).seat,
       ...DB.types.map(t => {
-        const p = calcTypePoints(s.id, t);
+        const p = calcTypePoints(s.id, t, subjId);
         return p == null ? '' : (Math.round(p * 10) / 10);
       }),
       c.tot,
       c.g
     ]);
   });
-  downloadCSVFile(`كشف_درجات_فصل_${cls.name.replace('/', '-')}_${TODAY}.csv`, rows);
+  downloadCSVFile(`كشف_درجات_${getSubj(subjId).name}_فصل_${cls.name.replace('/', '-')}_${TODAY}.csv`, rows);
   auditLog('تصدير Excel', 'كشف درجات فصل ' + cls.name, '—', 'CSV');
+  saveDB();
+}
+
+function exportMasterControlCSV(cid) {
+  const cls = getCls(cid);
+  const ro = roster(cid);
+  const subjects = DB.subj || [];
+  const headers = ['الترتيب', 'اسم الطالب', 'رقم الجلوس', ...subjects.map(s => `${s.name} (100)`), `المجموع الكلي (${subjects.length * 100})`, 'النسبة المئوية %', 'التقدير العام'];
+  const ranked = ro.map(s => ({ s, all: calcStudentAllSubjects(s.id) }))
+    .sort((a, b) => b.all.grandTotal - a.all.grandTotal);
+
+  const rows = [headers];
+  ranked.forEach((item, idx) => {
+    rows.push([
+      idx + 1,
+      item.s.name,
+      getEnr(item.s.id).seat,
+      ...item.all.perSubj.map(p => p.tot),
+      item.all.grandTotal,
+      item.all.pct + '%',
+      item.all.g
+    ]);
+  });
+  downloadCSVFile(`شيت_الكنترول_المجمع_فصل_${cls.name.replace('/', '-')}_${TODAY}.csv`, rows);
+  auditLog('شيت الكنترول', 'تصدير شيت مجمع فصل ' + cls.name, '—', 'CSV');
   saveDB();
 }
 
@@ -233,6 +348,9 @@ function handleStaffLogin(e) {
   errEl.textContent = '';
   U = user;
   P = null;
+  if (U.role === 'teacher') {
+    state.subjFilter = U.subjId || 1;
+  }
   const allowed = allowedClassesForUser();
   if (allowed.length && !allowed.some(c => c.id == state.cid)) {
     state.cid = allowed[0].id;
@@ -282,21 +400,27 @@ function logout() {
 const NAV_CONFIG = {
   teacher: [
     { id: 'home', label: 'الرئيسية', icon: '🏠' },
-    { id: 'daily', label: 'الرصد اليومي', icon: '✅' },
+    { id: 'daily', label: 'الرصد اليومي والحصص', icon: '✅' },
+    { id: 'qrscan', label: 'رصد سريع بالكود / QR', icon: '📷' },
     { id: 'grades', label: 'الدرجات', icon: '📝' },
+    { id: 'honors', label: 'الأوائل وشهادات التقدير', icon: '🏆' },
     { id: 'reports', label: 'التقارير والكشوف', icon: '📊' },
     { id: 'tpl', label: 'قوالب المخرجات', icon: '🖨️' }
   ],
   agent: [
-    { id: 'home', label: 'الرئيسية', icon: '🏠' },
+    { id: 'home', label: 'الرئيسية والأعذار', icon: '🏠' },
+    { id: 'control', label: 'شيت الكنترول المجمع', icon: '📑' },
     { id: 'rep', label: 'تقرير الفصل والمرحلة', icon: '📊' },
-    { id: 'rpt', label: 'المتكررون في الغياب', icon: '⚠️' },
-    { id: 'cfg', label: 'الأوزان والتقديرات', icon: '⚖️' }
+    { id: 'rpt', label: 'المتكررون والتدخل المبكر', icon: '⚠️' },
+    { id: 'cfg', label: 'الأوزان وقواعد الرصد', icon: '⚖️' }
   ],
   manager: [
     { id: 'home', label: 'لوحة المؤشرات', icon: '📈' },
+    { id: 'control', label: 'شيت الكنترول المجمع', icon: '📑' },
+    { id: 'honors', label: 'الأوائل وشهادات التقدير', icon: '🏆' },
     { id: 'rep', label: 'تقارير الفصول', icon: '📊' },
-    { id: 'rpt', label: 'المتكررون في الغياب', icon: '⚠️' }
+    { id: 'rpt', label: 'المتكررون والتدخل المبكر', icon: '⚠️' },
+    { id: 'notices', label: 'التعميمات الإدارية', icon: '📢' }
   ],
   admin: [
     { id: 'stu', label: 'الفصول والطلاب', icon: '🎓' },
@@ -304,10 +428,10 @@ const NAV_CONFIG = {
     { id: 'staff', label: 'المعلمون والمستخدمون', icon: '👥' },
     { id: 'school', label: 'الفصول والمواد والمدرسة', icon: '🏫' },
     { id: 'audit', label: 'سجل العمليات', icon: '🛡️' },
-    { id: 'bak', label: 'النسخ الاحتياطي والتهيئة', icon: '☁️' }
+    { id: 'bak', label: 'الترحيل والنسخ الاحتياطي', icon: '☁️' }
   ],
   parent: [
-    { id: 'parent', label: 'ملف الطالب', icon: '👨‍👦' }
+    { id: 'parent', label: 'ملف الطالب والاستئذان', icon: '👨‍👦' }
   ]
 };
 
@@ -361,7 +485,7 @@ function renderApp() {
       <span>${item.label}</span>
     </div>
   `).join('') + `
-    <div class="nav-item" style="margin-top:16px; border-top:1px solid rgba(255,255,255,0.1); padding-top:14px;" onclick="pullLatestFromCloud()">
+    <div class="nav-item" style="margin-top:14px; border-top:1px solid rgba(255,255,255,0.1); padding-top:12px;" onclick="pullLatestFromCloud()">
       <span>🔄</span>
       <span>تحديث من السحابة</span>
     </div>
@@ -377,9 +501,9 @@ function renderApp() {
   }
 
   const viewsMap = {
-    teacher: { home: renderTeacherHome, daily: renderTeacherDaily, grades: renderTeacherGrades, reports: renderTeacherReports, tpl: renderTeacherTemplates },
-    agent: { home: renderAgentHome, rep: renderBranchReport, rpt: renderRepeatedAbsences, cfg: renderWeightsConfig },
-    manager: { home: renderManagerDashboard, rep: renderBranchReport, rpt: renderRepeatedAbsences },
+    teacher: { home: renderTeacherHome, daily: renderTeacherDaily, qrscan: renderTeacherQRScanner, grades: renderTeacherGrades, honors: renderHonorsAndCertificates, reports: renderTeacherReports, tpl: renderTeacherTemplates },
+    agent: { home: renderAgentHome, control: renderMasterControlSheet, rep: renderBranchReport, rpt: renderRepeatedAbsences, cfg: renderWeightsConfig },
+    manager: { home: renderManagerDashboard, control: renderMasterControlSheet, honors: renderHonorsAndCertificates, rep: renderBranchReport, rpt: renderRepeatedAbsences, notices: renderManagerNotices },
     admin: { stu: renderAdminStudents, qrcards: renderAdminQRCards, staff: renderAdminStaff, school: renderAdminSchoolSettings, audit: renderAdminAudit, bak: renderAdminBackup }
   };
 
@@ -397,6 +521,32 @@ const classSelectorHTML = (restrictToTeacher = false) => {
   `;
 };
 
+function renderActiveNoticesBanner() {
+  const notices = (DB.notices || []).filter(n => !U || !(n.ackBy || []).includes(U.id));
+  if (!notices.length) return '';
+  const n = notices[notices.length - 1];
+  return `
+    <div class="notice-banner no-print">
+      <div>
+        <div style="font-size:13px; font-weight:800; color:var(--teal-dark);">📢 تعميم إداري من ${n.by} (${formatDateAr(n.date)})</div>
+        <div style="font-size:17px; font-weight:800; color:var(--navy);">${n.title}</div>
+        <div style="font-size:15px; color:var(--text-main);">${n.body}</div>
+      </div>
+      <button class="btn btn-primary btn-sm" onclick="handleAcknowledgeNotice(${n.id})">✓ تم الاطلاع</button>
+    </div>
+  `;
+}
+
+function handleAcknowledgeNotice(nid) {
+  const n = (DB.notices || []).find(x => x.id == nid);
+  if (n && U) {
+    n.ackBy = n.ackBy || [];
+    if (!n.ackBy.includes(U.id)) n.ackBy.push(U.id);
+    saveDB();
+    renderApp();
+  }
+}
+
 const statusBadge = (txt, cls) => `<span class="badge badge-${cls}">${txt}</span>`;
 const STATUS_LIST = ['حاضر', 'غائب', 'متأخر', 'بعذر'];
 const STATUS_CLASS = { 'حاضر': 'present', 'غائب': 'absent', 'متأخر': 'late', 'بعذر': 'excused' };
@@ -404,18 +554,20 @@ const STATUS_BADGE = { 'حاضر': 'green', 'غائب': 'red', 'متأخر': 'am
 const REASONS_LIST = ['مرض', 'عذر طبي', 'ظروف أسرية', 'أخرى'];
 
 // =========================================================================
-// 3. شاشات المعلم
+// 3. شاشات المعلم (شاملة الحصص + الماسح السريع + شهادات التقدير + تعدد المواد)
 // =========================================================================
 function renderTeacherHome() {
   const myClasses = allowedClassesForUser();
   const pend = myClasses.find(c => !isClassClosed(c.id));
   const ro = roster(state.cid);
-  const miss = ro.filter(s => !DB.ass.some(a => a.sid == s.id && a.t == 1 && a.wk == 4)).length;
-  const alerts = frequentAbsentees().slice(0, 4);
+  const mySubjId = U.subjId || 1;
+  const miss = ro.filter(s => !DB.ass.some(a => a.sid == s.id && (a.subjId || 1) == mySubjId && a.t == 1 && a.wk == 4)).length;
+  const atRisk = detectAtRiskStudents().slice(0, 4);
 
   return `
+    ${renderActiveNoticesBanner()}
     <div>
-      <h1>فصول اليوم — ${getSubj(U.subjId).name}</h1>
+      <h1>فصول اليوم — مادة ${getSubj(mySubjId).name}</h1>
       <p class="helper-text">${formatDateAr(TODAY)} — ما الذي عليّ الآن؟</p>
     </div>
 
@@ -430,15 +582,15 @@ function renderTeacherHome() {
       </div>
 
       <div class="kpi-card">
-        <div class="field-label">مهام درجات ناقصة</div>
+        <div class="field-label">مهام درجات ناقصة (${getSubj(mySubjId).name})</div>
         <p style="margin:8px 0;">التقييم الأسبوعي (٤) — فصل ${toAr(getCls(state.cid).name)}: <strong style="color:var(--red);">${toAr(miss)} درجة ناقصة</strong></p>
         <button class="btn btn-secondary" style="width:100%;" onclick="goView('grades')">إدخال الدرجات الآن</button>
       </div>
 
-      <div class="kpi-card" style="border-inline-start-color: var(--red);">
-        <div class="field-label">تنبيهات طلابي (الغياب المتكرر)</div>
+      <div class="kpi-card" style="border-inline-start-color: var(--amber);">
+        <div class="field-label">🧠 مؤشر التدخل التربوي المبكر</div>
         <div style="margin-top:8px;">
-          ${alerts.map(x => `<div style="font-size:15px; margin-bottom:4px;"><strong>${x.s.name}</strong> — غياب <span style="color:var(--red); font-weight:700;">${fmtDec(x.p)}٪</span></div>`).join('') || '<div class="helper-text">لا توجد تنبيهات</div>'}
+          ${atRisk.map(x => `<div style="font-size:14.5px; margin-bottom:4px;"><strong>${x.s.name}</strong> — <span style="color:var(--red);">${x.reasons.join(' + ')}</span></div>`).join('') || '<div class="helper-text">جميع الطلاب في المستوى الآمن</div>'}
         </div>
       </div>
     </div>
@@ -474,7 +626,8 @@ function renderTeacherHome() {
 function renderTeacherDaily() {
   const cid = state.cid;
   const fullRoster = roster(cid);
-  const closed = isClassClosed(cid);
+  const timeLocked = isTimeLockedNow();
+  const closed = (state.period === 0 && isClassClosed(cid)) || timeLocked;
   const q = state.searchQuery.trim();
 
   const filteredRoster = q
@@ -485,26 +638,37 @@ function renderTeacherDaily() {
   let done = 0;
   fullRoster.forEach(s => {
     const r = todayRec(s.id);
-    if (r || closed) {
+    if (r || (state.period === 0 && isClassClosed(cid))) {
       done++;
       cnt[r ? r.st : 'حاضر']++;
     }
   });
 
   return `
+    ${renderActiveNoticesBanner()}
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
       <div>
-        <h1>الرصد اليومي للحضور والغياب</h1>
-        <p class="helper-text">صف واحد لكل طالب، وأربع حالات بلمسة واحدة أو لوحة المفاتيح (الأسهم ↑↓ للتنقل، والأرقام ١-٤ للحالة، و Ctrl+Z للتراجع).</p>
+        <h1>الرصد اليومي والحصص الدراسية</h1>
+        <p class="helper-text">اختر «اليوم الكامل» أو رقم «الحصة الدراسية» لرصد التسرب بين الحصص.</p>
       </div>
-      <div style="display:flex; gap:10px; align-items:center;">
+      <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
         ${classSelectorHTML(true)}
-        <input type="text" class="form-control" style="width:220px; min-height:44px; font-size:16px;"
+        <select class="form-control" style="width:auto; min-height:44px; border-color:var(--turquoise);" onchange="state.period=Number(this.value); state.msg=''; renderApp()">
+          <option value="0" ${state.period === 0 ? 'selected' : ''}>📅 رصد اليوم الكامل (الرسمي)</option>
+          ${[1, 2, 3, 4, 5, 6, 7].map(p => `<option value="${p}" ${state.period === p ? 'selected' : ''}>🕒 الحصة الدراسية (${toAr(p)})</option>`).join('')}
+        </select>
+        <input type="text" class="form-control" style="width:200px; min-height:44px; font-size:16px;"
           placeholder="🔍 بحث بالاسم أو الجلوس..."
           value="${state.searchQuery}"
           oninput="state.searchQuery=this.value; state.focusedRowIdx=0; renderApp()">
       </div>
     </div>
+
+    ${timeLocked ? `
+      <div style="background:#fbeae8; border:1px solid var(--red); padding:12px; border-radius:8px; margin-top:10px; color:var(--red); font-weight:700;">
+        ⏰ القفل الزمني مُفعّل من الإدارة: يُسمح بالرصد فقط بين الساعة (${DB.set.lockStart}) والساعة (${DB.set.lockEnd}).
+      </div>
+    ` : ''}
 
     <div class="kpi-card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
       <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:center;">
@@ -515,7 +679,7 @@ function renderTeacherDaily() {
         <strong>مرصود: ${toAr(done)} / ${toAr(fullRoster.length)}</strong>
       </div>
       <div style="font-size:14px; font-weight:700; color:var(--teal-dark);">
-        ${closed ? '🔒 أُغلق رصد اليوم — لا يمكن التعديل (و٢)' : '💾 حفظ تلقائي سحابي بعد كل لمسة'}
+        ${state.period > 0 ? `🕒 وضع رصد الحصة (${toAr(state.period)}) — يكشف التسرب تلقائياً` : (isClassClosed(cid) ? '🔒 أُغلق رصد اليوم — لا يمكن التعديل' : '💾 حفظ تلقائي سحابي بعد كل لمسة')}
       </div>
     </div>
 
@@ -534,7 +698,7 @@ function renderTeacherDaily() {
         <tbody>
           ${filteredRoster.length ? filteredRoster.map((s, idx) => {
             const r = todayRec(s.id);
-            const v = r ? r.st : (closed ? 'حاضر' : null);
+            const v = r ? r.st : (state.period === 0 && isClassClosed(cid) ? 'حاضر' : null);
             const isFocused = !closed && idx === state.focusedRowIdx;
             return `
               <tr class="${v ? '' : 'row-pending'} ${isFocused ? 'row-focused' : ''}" onclick="state.focusedRowIdx=${idx}">
@@ -570,14 +734,28 @@ function renderTeacherDaily() {
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-top:16px;">
       <div style="display:flex; gap:10px;">
         <button class="btn btn-secondary" ${closed || !fullRoster.length ? 'disabled' : ''} onclick="handleMarkAllPresent()">تعليم الباقي حاضراً</button>
-        <button class="btn btn-secondary" ${closed || !state.und.length ? 'disabled' : ''} onclick="handleUndoAttendance()">تراجع (Ctrl+Z)</button>
+        <button class="btn btn-secondary" ${closed || !state.und.length || state.period > 0 ? 'disabled' : ''} onclick="handleUndoAttendance()">تراجع (Ctrl+Z)</button>
       </div>
-      <button class="btn btn-primary" ${closed || !fullRoster.length ? 'disabled' : ''} onclick="handleCloseAttendance()">إغلاق رصد اليوم وتثبيته</button>
+      ${state.period === 0 ? `
+        <button class="btn btn-primary" ${closed || !fullRoster.length ? 'disabled' : ''} onclick="handleCloseAttendance()">إغلاق رصد اليوم وتثبيته</button>
+      ` : ''}
     </div>
   `;
 }
 
 function setStudentStatusLogic(sid, v) {
+  if (state.period > 0) {
+    DB.periodRec = DB.periodRec || [];
+    const existing = DB.periodRec.find(r => r.sid == sid && r.date === TODAY && r.period == state.period);
+    if (existing) {
+      existing.st = v;
+    } else {
+      DB.periodRec.push({ id: ++DB.seq, sid: Number(sid), uid: U.id, date: TODAY, period: state.period, st: v, reason: '' });
+    }
+    auditLog('الحضور بالحصة', `${stuName(sid)} (حصة ${state.period})`, '—', v);
+    return;
+  }
+
   const r = todayRec(sid);
   state.und.push({ sid, prev: r ? { ...r } : null });
   if (r) {
@@ -591,7 +769,8 @@ function setStudentStatusLogic(sid, v) {
 }
 
 function handleSetStatus(sid, v, rowIdx) {
-  if (isClassClosed(state.cid)) return;
+  if (isTimeLockedNow()) return;
+  if (state.period === 0 && isClassClosed(state.cid)) return;
   state.msg = '';
   state.focusedRowIdx = rowIdx;
   setStudentStatusLogic(sid, v);
@@ -649,10 +828,97 @@ function handleCloseAttendance() {
   renderApp();
 }
 
+// شاشة الرصد السريع بالباركود / رقم الجلوس (الطابور أو البوابة)
+function renderTeacherQRScanner() {
+  const recentToday = DB.rec.filter(r => r.date === TODAY).slice(-10).reverse();
+  return `
+    <div>
+      <h1>📷 الرصد السريع بالباركود أو رقم الجلوس</h1>
+      <p class="helper-text">وجّه قارئ الباركود إلى بطاقة الطالب أو اكتب رقم الجلوس (٤ أرقام) واضغط Enter لتسجيل الحضور فوراً.</p>
+    </div>
+
+    <div class="kpi-card" style="max-width:620px; border-inline-start-color:var(--turquoise);">
+      <form onsubmit="handleQuickScanSubmit(event)">
+        <div class="form-group">
+          <label>امسح كود البطاقة أو أدخل رقم الجلوس:</label>
+          <input id="qr-scan-input" type="text" class="form-control" style="font-size:22px; font-weight:800; text-align:center;"
+            placeholder="مثال: 1023" autofocus autocomplete="off">
+        </div>
+        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+          <select id="qr-scan-status" class="form-control" style="width:auto;">
+            <option value="حاضر">✅ تسجيل: حاضر</option>
+            <option value="متأخر">⏰ تسجيل: متأخر (طابور)</option>
+          </select>
+          <button type="submit" class="btn btn-primary" style="flex:1;">تسجيل فوري</button>
+        </div>
+      </form>
+      <div class="${state.msg && state.msg[0] === '!' ? 'error-msg' : 'ok-msg'}" style="margin-top:12px; font-size:17px;">
+        ${(state.msg || '').replace(/^!/, '')}
+      </div>
+    </div>
+
+    <h2 style="margin-top:20px;">آخر الحركات المسجلة اليوم</h2>
+    <div class="table-card">
+      <table class="rasd-table">
+        <thead><tr><th>الطالب</th><th>الفصل</th><th>رقم الجلوس</th><th>الحالة</th></tr></thead>
+        <tbody>
+          ${recentToday.map(r => {
+            const en = getEnr(r.sid);
+            return `
+              <tr>
+                <td><strong>${stuName(r.sid)}</strong></td>
+                <td>فصل ${en ? toAr(getCls(en.cid).name) : '—'}</td>
+                <td>${en ? toAr(en.seat) : '—'}</td>
+                <td>${statusBadge(r.st, STATUS_BADGE[r.st])}</td>
+              </tr>
+            `;
+          }).join('') || '<tr><td colspan="4">لم يتم تسجيل حركات بعد اليوم.</td></tr>'}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function handleQuickScanSubmit(e) {
+  e.preventDefault();
+  if (isTimeLockedNow()) {
+    state.msg = '!القفل الزمني مُفعّل حالياً';
+    renderApp();
+    return;
+  }
+  const raw = document.getElementById('qr-scan-input').value.trim();
+  const stVal = document.getElementById('qr-scan-status').value;
+  let seat = raw;
+  const match = raw.match(/seat=(\d{4})/);
+  if (match) seat = match[1];
+
+  const en = DB.enr.find(x => String(x.seat) === seat);
+  if (!en) {
+    state.msg = '!رقم الجلوس غير مسجل في المدرسة: ' + seat;
+    renderApp();
+    return;
+  }
+  const s = getStu(en.sid);
+  const existing = DB.rec.find(r => r.sid == s.id && r.date === TODAY);
+  if (existing) {
+    existing.st = stVal;
+  } else {
+    DB.rec.push({ id: ++DB.seq, sid: s.id, uid: U.id, date: TODAY, st: stVal, reason: '', note: 'رصد سريع' });
+  }
+  auditLog('رصد سريع QR', s.name, '—', stVal);
+  state.msg = `✓ تم تسجيل (${s.name} — فصل ${toAr(getCls(en.cid).name)}) كـ [${stVal}]`;
+  saveDB();
+  renderApp();
+  setTimeout(() => {
+    const inp = document.getElementById('qr-scan-input');
+    if (inp) inp.focus();
+  }, 50);
+}
+
 document.addEventListener('keydown', e => {
   if (!U || U.role !== 'teacher' || currentView !== 'daily') return;
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
-  if (isClassClosed(state.cid)) return;
+  if (isTimeLockedNow() || (state.period === 0 && isClassClosed(state.cid))) return;
 
   const q = state.searchQuery.trim();
   const list = q ? roster(state.cid).filter(s => s.name.includes(q) || String(getEnr(s.id).seat).includes(q)) : roster(state.cid);
@@ -678,17 +944,18 @@ document.addEventListener('keydown', e => {
   }
 });
 
-// شاشة رصد الدرجات
+// شاشة رصد الدرجات (مرتبطة بالمادة الدراسية للمعلم)
 function renderTeacherGrades() {
   const ro = roster(state.cid);
+  const mySubjId = U.subjId || 1;
   const t = DB.types.find(x => x.id == state.tid) || DB.types[0];
   const wk = t.id == 1 ? state.wk : 1;
 
   return `
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
       <div>
-        <h1>رصد الدرجات — مادة ${getSubj(U.subjId).name}</h1>
-        <p class="helper-text">تبويب لكل نوع تقييم. المجموع الموزون والتقدير يُحسبان أثناء الإدخال، والحفظ تلقائي عند مغادرة الخانة.</p>
+        <h1>رصد الدرجات — مادة ${getSubj(mySubjId).name}</h1>
+        <p class="helper-text">الدرجات محفوظة بشكل مستقل لمادة (${getSubj(mySubjId).name}) وتُجمّع تلقائياً في شيت الكنترول.</p>
       </div>
       <div style="display:flex; gap:10px; align-items:center;">
         ${classSelectorHTML(true)}
@@ -724,8 +991,8 @@ function renderTeacherGrades() {
         </thead>
         <tbody>
           ${ro.length ? ro.map(s => {
-            const a = DB.ass.find(x => x.sid == s.id && x.t == t.id && x.wk == wk);
-            const c = calcStudentTotal(s.id);
+            const a = DB.ass.find(x => x.sid == s.id && (x.subjId || 1) == mySubjId && x.t == t.id && x.wk == wk);
+            const c = calcStudentTotal(s.id, mySubjId);
             const inp = t.id == 2
               ? `<strong>${toAr(attScore(s.id))}</strong> <span class="helper-text">(مشتقة من الغياب)</span>`
               : `<input type="number" step="1" min="0" max="${t.max}" class="form-control" style="width:105px; min-height:42px;"
@@ -749,9 +1016,10 @@ function renderTeacherGrades() {
 }
 
 function handleSaveScore(sid, val) {
+  const mySubjId = U.subjId || 1;
   const t = DB.types.find(x => x.id == state.tid);
   const wk = t.id == 1 ? state.wk : 1;
-  const idx = DB.ass.findIndex(a => a.sid == sid && a.t == t.id && a.wk == wk);
+  const idx = DB.ass.findIndex(a => a.sid == sid && (a.subjId || 1) == mySubjId && a.t == t.id && a.wk == wk);
   state.err = '';
 
   if (val === '') return;
@@ -768,18 +1036,99 @@ function handleSaveScore(sid, val) {
   }
 
   if (idx > -1) {
-    auditLog('الدرجات', stuName(sid) + ' — ' + t.name, DB.ass[idx].sc, x);
+    auditLog('الدرجات', `${stuName(sid)} (${getSubj(mySubjId).name})`, DB.ass[idx].sc, x);
     DB.ass[idx].sc = x;
   } else {
-    auditLog('الدرجات', stuName(sid) + ' — ' + t.name, '—', x);
-    DB.ass.push({ sid: Number(sid), t: t.id, wk, sc: x, date: TODAY });
+    auditLog('الدرجات', `${stuName(sid)} (${getSubj(mySubjId).name})`, '—', x);
+    DB.ass.push({ sid: Number(sid), subjId: mySubjId, t: t.id, wk, sc: x, date: TODAY });
   }
   saveDB();
   renderApp();
 }
 
 // =========================================================================
-// 4. التقارير والكشوف الرسمية وقوالب الطباعة + تصدير Excel/CSV
+// شاشة الطلاب الأوائل والمواظبين + طباعة شهادات التقدير الفورية
+// =========================================================================
+function renderHonorsAndCertificates() {
+  const ro = roster(state.cid);
+  const subjId = (U && U.role === 'teacher') ? (U.subjId || 1) : null;
+  const ranked = ro.map(s => {
+    const scoreObj = subjId ? calcStudentTotal(s.id, subjId) : { tot: calcStudentAllSubjects(s.id).pct, g: calcStudentAllSubjects(s.id).g };
+    const abs = absCount(s.id);
+    return { s, tot: scoreObj.tot, g: scoreObj.g, abs };
+  }).sort((a, b) => b.tot - a.tot || a.abs - b.abs);
+
+  const topStudents = ranked.slice(0, 5);
+  const selectedStu = state.certSid ? getStu(state.certSid) : (topStudents[0] ? topStudents[0].s : null);
+  const schoolName = DB.set.schoolName || 'مدرسة النور الإعدادية';
+  const cls = getCls(state.cid);
+
+  return `
+    <div class="no-print" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+      <div>
+        <h1>🏆 لوحة المتفوقين وشهادات التقدير الفورية</h1>
+        <p class="helper-text">ترتيب أوائل الفصل تلقائياً مع إمكانية طباعة شهادة تقدير رسمية بضغطة زر.</p>
+      </div>
+      <div style="display:flex; gap:10px; align-items:center;">
+        ${classSelectorHTML(U && U.role === 'teacher')}
+        <button class="btn btn-primary" onclick="window.print()">🖨️ طباعة الشهادة المعروضة</button>
+      </div>
+    </div>
+
+    <div class="table-card no-print">
+      <table class="rasd-table">
+        <thead>
+          <tr>
+            <th>المركز</th>
+            <th>اسم الطالب</th>
+            <th>رقم الجلوس</th>
+            <th>${subjId ? `درجة ${getSubj(subjId).name} (١٠٠)` : 'النسبة العامة (١٠٠٪)'}</th>
+            <th>أيام الغياب</th>
+            <th>التقدير</th>
+            <th>شهادة التقدير</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${topStudents.map((item, idx) => `
+            <tr>
+              <td>${statusBadge('المركز ' + toAr(idx + 1), 'gold')}</td>
+              <td><strong>${item.s.name}</strong></td>
+              <td>${toAr(getEnr(item.s.id).seat)}</td>
+              <td><strong>${fmtDec(item.tot)}</strong></td>
+              <td>${item.abs === 0 ? statusBadge('مواظبة ١٠٠٪', 'green') : toAr(item.abs) + ' يوم'}</td>
+              <td>${item.g}</td>
+              <td>
+                <button class="btn btn-gold btn-sm" onclick="state.certSid=${item.s.id}; renderApp()">📜 معاينة الشهادة</button>
+              </td>
+            </tr>
+          `).join('') || '<tr><td colspan="7">لا يوجد طلاب في هذا الفصل بعد.</td></tr>'}
+        </tbody>
+      </table>
+    </div>
+
+    ${selectedStu ? `
+      <div class="certificate-box">
+        <div class="cert-header">${schoolName} — العام الدراسي ${DB.set.academicYear || '٢٠٢٦ / ٢٠٢٧'}</div>
+        <div class="cert-title">شهادة تفوق ومواظبة</div>
+        <p style="font-size:18px; color:var(--text-muted);">تتقدم إدارة المدرسة وأسرة الإشراف بخالص التهنئة والتقدير إلى الطالب / الطالبة:</p>
+        <div class="cert-student">${selectedStu.name}</div>
+        <div class="cert-body">
+          المقيد بـ <strong>${cls.grade} — فصل (${toAr(cls.name)})</strong>،<br>
+          وذلك لتفوقه الدراسي الملحوظ وحصوله على تقدير <strong>(ممتاز)</strong> والتزامه بالانضباط والمواظبة،<br>
+          متمنين له دوام التوفيق والنجاح.
+        </div>
+        <div class="sig-row" style="margin-top:36px;">
+          <span>معلم المادة: ${U && U.role === 'teacher' ? U.name : '....................'}</span>
+          <span>وكيل المرحلة: ....................</span>
+          <span>يُعتمد، مدير المدرسة: ....................</span>
+        </div>
+      </div>
+    ` : ''}
+  `;
+}
+
+// =========================================================================
+// 4. التقارير والكشوف الرسمية وقوالب الطباعة
 // =========================================================================
 const chunkArray = (arr, size) => {
   const out = [];
@@ -787,8 +1136,8 @@ const chunkArray = (arr, size) => {
   return out;
 };
 
-function buildSheetHeader(c, tp, title) {
-  const subjName = U && U.subjId ? getSubj(U.subjId).name : 'رياضيات';
+function buildSheetHeader(c, tp, title, subjId = 1) {
+  const subjName = getSubj(subjId).name;
   const teacherName = U ? U.name : 'معلم المادة';
   return `
     <h3>${tp.head}</h3>
@@ -801,16 +1150,16 @@ function buildSheetHeader(c, tp, title) {
   `;
 }
 
-function buildGradesSheetHTML(cid, tp) {
+function buildGradesSheetHTML(cid, tp, subjId = 1) {
   let ro = roster(cid);
   if (!ro.length) return '<div class="kpi-card">لا يوجد طلاب في هذا الفصل لعرض الكشف.</div>';
   if (tp.rows > 0) ro = ro.slice(0, tp.rows);
-  const allTotals = ro.map(s => calcStudentTotal(s.id).tot);
+  const allTotals = ro.map(s => calcStudentTotal(s.id, subjId).tot);
   let counter = 0;
 
   return chunkArray(ro, tp.pr).map((pageRows, pi, pages) => `
     <div class="print-sheet">
-      ${buildSheetHeader(getCls(cid), tp, 'كشف درجات الفصل — الشهر الأول')}
+      ${buildSheetHeader(getCls(cid), tp, 'كشف درجات الفصل — ' + getSubj(subjId).name, subjId)}
       <div style="overflow-x:auto;">
         <table>
           <thead>
@@ -825,7 +1174,7 @@ function buildGradesSheetHTML(cid, tp) {
           </thead>
           <tbody>
             ${pageRows.map(s => {
-              const c = calcStudentTotal(s.id);
+              const c = calcStudentTotal(s.id, subjId);
               counter++;
               return `
                 <tr>
@@ -833,7 +1182,7 @@ function buildGradesSheetHTML(cid, tp) {
                   <td><strong>${s.name}</strong></td>
                   <td>${toAr(getEnr(s.id).seat)}</td>
                   ${DB.types.map(t => {
-                    const p = calcTypePoints(s.id, t);
+                    const p = calcTypePoints(s.id, t, subjId);
                     return `<td>${p == null ? '—' : fmtDec(p)}</td>`;
                   }).join('')}
                   <td><strong>${fmtDec(c.tot)}</strong></td>
@@ -874,7 +1223,7 @@ function buildAttendanceSheetHTML(cid, tp) {
 
   return chunkArray(ro, tp.pr).map((pageRows, pi, pages) => `
     <div class="print-sheet">
-      ${buildSheetHeader(getCls(cid), tp, 'سجل رصد الغياب الأسبوعي')}
+      ${buildSheetHeader(getCls(cid), tp, 'سجل رصد الغياب الأسبوعي', U.subjId || 1)}
       <div style="overflow-x:auto;">
         <table>
           <thead>
@@ -924,6 +1273,7 @@ function buildAttendanceSheetHTML(cid, tp) {
 
 function renderTeacherReports() {
   const ty = state.rp === 'a' ? 'a' : 'g';
+  const mySubjId = U.subjId || 1;
   const tps = DB.tpl.filter(t => t.type === ty);
   const tp = tps.find(t => t.id == state.tp[ty]) || tps[0];
 
@@ -934,7 +1284,7 @@ function renderTeacherReports() {
         <p class="helper-text">مطابقة لقاعدة البيانات السحابية لحظة الإصدار دون نقل يدوي.</p>
       </div>
       <div style="display:flex; gap:10px; flex-wrap:wrap;">
-        <button class="btn btn-secondary" onclick="${ty === 'g' ? `exportGradesExcelCSV(${state.cid})` : `exportAttendanceExcelCSV(${state.cid})`}">📊 تصدير Excel (CSV)</button>
+        <button class="btn btn-secondary" onclick="${ty === 'g' ? `exportGradesExcelCSV(${state.cid}, ${mySubjId})` : `exportAttendanceExcelCSV(${state.cid})`}">📊 تصدير Excel (CSV)</button>
         <button class="btn btn-secondary" onclick="handleIssueReport()">✓ توثيق الإصدار</button>
         <button class="btn btn-primary" onclick="window.print()">🖨️ طباعة / حفظ PDF</button>
       </div>
@@ -953,7 +1303,7 @@ function renderTeacherReports() {
     </div>
 
     <div class="ok-msg no-print">${state.msg || ''}</div>
-    ${ty === 'g' ? buildGradesSheetHTML(state.cid, tp) : buildAttendanceSheetHTML(state.cid, tp)}
+    ${ty === 'g' ? buildGradesSheetHTML(state.cid, tp, mySubjId) : buildAttendanceSheetHTML(state.cid, tp)}
   `;
 }
 
@@ -1047,8 +1397,69 @@ function handleSaveTemplate(id) {
 }
 
 // =========================================================================
-// 5. شاشات الوكيل والمدير (شاملة إشعارات واتساب لولي الأمر)
+// 5. شاشات الوكيل والمدير (شيت الكنترول المجمع + الأعذار + التسرب + التعميمات)
 // =========================================================================
+function renderMasterControlSheet() {
+  const ro = roster(state.cid);
+  const subjects = DB.subj || [];
+  const ranked = ro.map(s => ({ s, all: calcStudentAllSubjects(s.id) }))
+    .sort((a, b) => b.all.grandTotal - a.all.grandTotal);
+
+  return `
+    <div class="no-print" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+      <div>
+        <h1>📑 شيت الكنترول المجمّع (جميع المواد الدراسية)</h1>
+        <p class="helper-text">تجميع تلقائي لدرجات جميع المواد، وحساب المجموع الكلي والنسبة المئوية وترتيب الطلاب على الفصل.</p>
+      </div>
+      <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+        ${classSelectorHTML(false)}
+        <button class="btn btn-secondary" onclick="exportMasterControlCSV(${state.cid})">📊 تصدير شيت الكنترول Excel</button>
+        <button class="btn btn-primary" onclick="window.print()">🖨️ طباعة الشيت الرسمي</button>
+      </div>
+    </div>
+
+    <div class="print-sheet" style="margin-top:14px;">
+      <h3>${DB.set.schoolName || 'مدرسة النور الإعدادية'} — شيت الرصد المجمع (الكنترول)</h3>
+      <p style="text-align:center; font-size:14px; margin:6px 0;">
+        الفصل: <strong>${toAr(getCls(state.cid).name)}</strong> — ${getCls(state.cid).grade} | العام الدراسي: <strong>${DB.set.academicYear || '٢٠٢٦ / ٢٠٢٧'}</strong>
+      </p>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>الترتيب</th>
+              <th>اسم الطالب</th>
+              <th>رقم الجلوس</th>
+              ${subjects.map(sub => `<th>${sub.name} (١٠٠)</th>`).join('')}
+              <th>المجموع الكلي (${toAr(subjects.length * 100)})</th>
+              <th>النسبة المئوية</th>
+              <th>التقدير العام</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${ranked.map((item, idx) => `
+              <tr>
+                <td><strong>${toAr(idx + 1)}</strong></td>
+                <td><strong>${item.s.name}</strong></td>
+                <td>${toAr(getEnr(item.s.id).seat)}</td>
+                ${item.all.perSubj.map(p => `<td>${fmtDec(p.tot)}</td>`).join('')}
+                <td><strong>${fmtDec(item.all.grandTotal)}</strong></td>
+                <td><strong>٪${fmtDec(item.all.pct)}</strong></td>
+                <td>${item.all.g}</td>
+              </tr>
+            `).join('') || `<tr><td colspan="${6 + subjects.length}">لا يوجد طلاب في هذا الفصل.</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+      <div class="sig-row">
+        <span>رئيس الكنترول: ........................</span>
+        <span>وكيل المرحلة: ........................</span>
+        <span>مدير المدرسة: ........................</span>
+      </div>
+    </div>
+  `;
+}
+
 function renderBranchReport() {
   const pm = avgArr(DB.classes.map(c => classAvg(c.id)));
   return `
@@ -1112,10 +1523,25 @@ function handleManagerApprove() {
 
 function renderRepeatedAbsences() {
   const list = frequentAbsentees();
-  return `
-    <h1>قائمة الطلاب المتكررين في الغياب</h1>
-    <p class="helper-text">الطلاب الذين تجاوزوا <strong>${toAr(DB.set.limit)}٪</strong> من أيام الترم (${toAr(termDays())} يوماً حتى اليوم). يمكنك إرسال إشعار واتساب فوري لولي الأمر متضمناً كود الدخول.</p>
+  const atRisk = detectAtRiskStudents();
+  const dropouts = detectPeriodDropouts();
 
+  return `
+    <h1>المتابعة الوقائية والانضباطية</h1>
+    <p class="helper-text">تشمل قائمة المتجاوزين لنسبة الغياب (<strong>${toAr(DB.set.limit)}٪</strong>)، ومؤشر التدخل المبكر لتعثر الطلاب، وتنبيهات التسرب من الحصص.</p>
+
+    ${dropouts.length ? `
+      <div class="kpi-card" style="border-inline-start-color:var(--red); background:#fff8f7;">
+        <h2 style="color:var(--red);">🚨 تنبيه تسرب من الحصص اليوم</h2>
+        ${dropouts.map(d => `
+          <div style="margin-top:6px;">
+            • الطالب <strong>${d.s.name}</strong> (فصل ${toAr(getCls(getEnr(d.s.id).cid).name)}): حضر الحصة (${toAr(d.presentPeriod)}) وتغيّب في الحصة (${toAr(d.absentPeriod)}).
+          </div>
+        `).join('')}
+      </div>
+    ` : ''}
+
+    <h2>١. المتجاوزون لنسبة الغياب المقررة</h2>
     <div class="table-card">
       <table class="rasd-table">
         <thead>
@@ -1146,14 +1572,43 @@ function renderRepeatedAbsences() {
         </tbody>
       </table>
     </div>
+
+    <h2 style="margin-top:22px;">٢. 🧠 مؤشر التدخل التربوي المبكر (تحليل الغياب + الدرجات)</h2>
+    <div class="table-card">
+      <table class="rasd-table">
+        <thead>
+          <tr>
+            <th>اسم الطالب</th>
+            <th>الفصل</th>
+            <th>نسبة الغياب</th>
+            <th>المتوسط الدراسي</th>
+            <th>سبب التنبيه المبكر</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${atRisk.slice(0, 15).map(x => `
+            <tr>
+              <td><strong>${x.s.name}</strong></td>
+              <td>فصل ${toAr(getCls(getEnr(x.s.id).cid).name)}</td>
+              <td>٪${fmtDec(x.abP)}</td>
+              <td>${fmtDec(x.sc)} / ١٠٠</td>
+              <td>${statusBadge(x.reasons.join(' • '), 'amber')}</td>
+            </tr>
+          `).join('') || '<tr><td colspan="5">لا توجد مؤشرات تعثر مبكر حالياً.</td></tr>'}
+        </tbody>
+      </table>
+    </div>
   `;
 }
 
 function renderAgentHome() {
   const list = frequentAbsentees();
   const lateClasses = DB.classes.filter(c => !isClassClosed(c.id));
+  const pendingExcuses = (DB.excuseReqs || []).filter(r => r.status === 'pending');
+
   return `
-    <h1>متابعة المرحلة (الوكيل)</h1>
+    ${renderActiveNoticesBanner()}
+    <h1>متابعة المرحلة وطلبات الأعذار (الوكيل)</h1>
     <div class="kpi-grid">
       <div class="kpi-card" style="border-inline-start-color: var(--red);">
         <div class="field-label">طلاب فوق حد التنبيه</div>
@@ -1164,13 +1619,69 @@ function renderAgentHome() {
         <div class="kpi-value">${toAr(lateClasses.length)}</div>
         <div class="helper-text">${lateClasses.map(c => 'فصل ' + toAr(c.name)).join('، ') || 'جميع الفصول مرصودة'}</div>
       </div>
-      <div class="kpi-card">
-        <div class="field-label">متوسط المرحلة العام</div>
-        <div class="kpi-value">${fmtDec(avgArr(DB.classes.map(c => classAvg(c.id))))}</div>
+      <div class="kpi-card" style="border-inline-start-color: var(--turquoise);">
+        <div class="field-label">طلبات أعذار أولياء الأمور</div>
+        <div class="kpi-value">${toAr(pendingExcuses.length)}</div>
+        <div class="helper-text">بانتظار الاعتماد</div>
       </div>
     </div>
+
+    <div class="kpi-card">
+      <h2>📩 طلبات أعذار الغياب والاستئذان الواردة من أولياء الأمور</h2>
+      <div class="table-card">
+        <table class="rasd-table">
+          <thead>
+            <tr>
+              <th>الطالب</th>
+              <th>الفصل</th>
+              <th>تاريخ الغياب</th>
+              <th>السبب والبيان</th>
+              <th>القرار</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${pendingExcuses.map(req => {
+              const en = getEnr(req.sid);
+              return `
+                <tr>
+                  <td><strong>${stuName(req.sid)}</strong></td>
+                  <td>فصل ${en ? toAr(getCls(en.cid).name) : '—'}</td>
+                  <td>${formatDateAr(req.date)}</td>
+                  <td><strong>${req.reason}</strong> ${req.note ? '— ' + req.note : ''}</td>
+                  <td style="display:flex; gap:6px;">
+                    <button class="btn btn-primary btn-sm" onclick="handleDecideExcuse(${req.id}, 'approved')">✓ قبول وتحويل لبعذر</button>
+                    <button class="btn btn-danger btn-sm" onclick="handleDecideExcuse(${req.id}, 'rejected')">✕ رفض</button>
+                  </td>
+                </tr>
+              `;
+            }).join('') || '<tr><td colspan="5">لا توجد طلبات أعذار معلقة حالياً.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
     ${renderRepeatedAbsences()}
   `;
+}
+
+function handleDecideExcuse(reqId, decision) {
+  const req = (DB.excuseReqs || []).find(r => r.id == reqId);
+  if (!req) return;
+  req.status = decision;
+  if (decision === 'approved') {
+    const rec = DB.rec.find(r => r.sid == req.sid && r.date === req.date);
+    if (rec) {
+      rec.st = 'بعذر';
+      rec.reason = req.reason;
+    } else {
+      DB.rec.push({ id: ++DB.seq, sid: req.sid, uid: U.id, date: req.date, st: 'بعذر', reason: req.reason, note: req.note || '' });
+    }
+    auditLog('اعتماد عذر', stuName(req.sid) + ' — ' + req.date, 'معلق', 'مقبول (بعذر)');
+  } else {
+    auditLog('رفض عذر', stuName(req.sid) + ' — ' + req.date, 'معلق', 'مرفوض');
+  }
+  saveDB(true);
+  renderApp();
 }
 
 function renderWeightsConfig() {
@@ -1181,8 +1692,8 @@ function renderWeightsConfig() {
   const gradesValid = state.g.every((x, i) => i === 0 || x.min < state.g[i - 1].min) && state.g[state.g.length - 1].min == 0;
 
   return `
-    <h1>أوزان التقييم وجدول التقديرات</h1>
-    <p class="helper-text">يعتمدها الوكيل قبل بداية العام؛ أي تعديل بعد الرصد يُسجَّل في سجل العمليات ولا يُنفَّذ صامتاً.</p>
+    <h1>أوزان التقييم وقواعد الانضباط والقفل الزمني</h1>
+    <p class="helper-text">يعتمدها الوكيل؛ أي تعديل يُسجَّل في سجل العمليات ولا يُنفَّذ صامتاً.</p>
 
     <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap:16px; margin-top:14px;">
       <div class="kpi-card">
@@ -1229,7 +1740,7 @@ function renderWeightsConfig() {
     <button class="btn btn-primary" style="margin-top:10px;" ${sum === 100 && gradesValid ? '' : 'disabled'} onclick="handleApproveWeights()">اعتماد الأوزان والتقديرات</button>
 
     <div class="kpi-card" style="margin-top:18px;">
-      <h2>قواعد المواظبة وحد التنبيه (القرارات التربوية للمدرسة)</h2>
+      <h2>قواعد المواظبة والقفل الزمني للرصد</h2>
       <div style="display:flex; gap:16px; flex-wrap:wrap; align-items:center; margin-top:10px;">
         <label>خصم الغياب: <input type="number" class="form-control" style="width:80px; display:inline-block;" value="${DB.rules.abs}" onchange="auditLog('قواعد المواظبة','خصم الغياب',DB.rules.abs,this.value); DB.rules.abs=Number(this.value); saveDB()"></label>
         <label>خصم التأخر: <input type="number" class="form-control" style="width:80px; display:inline-block;" value="${DB.rules.late}" onchange="auditLog('قواعد المواظبة','خصم التأخر',DB.rules.late,this.value); DB.rules.late=Number(this.value); saveDB()"></label>
@@ -1238,6 +1749,15 @@ function renderWeightsConfig() {
           <input type="checkbox" style="width:20px; height:20px;" ${DB.set.excExcl ? 'checked' : ''} onchange="auditLog('الإعدادات','استثناء الغياب بعذر',DB.set.excExcl,this.checked); DB.set.excExcl=this.checked; saveDB(); renderApp()">
           استثناء الغياب بعذر من العدّ
         </label>
+      </div>
+
+      <div style="border-top:1px dashed var(--border); margin-top:14px; padding-top:14px; display:flex; gap:14px; flex-wrap:wrap; align-items:center;">
+        <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+          <input type="checkbox" style="width:20px; height:20px;" ${DB.set.timeLockEnabled ? 'checked' : ''} onchange="DB.set.timeLockEnabled=this.checked; auditLog('القفل الزمني','تفعيل القفل',!this.checked,this.checked); saveDB(); renderApp()">
+          <strong>تفعيل القفل الزمني للرصد اليومي</strong>
+        </label>
+        <label>من الساعة: <input type="time" class="form-control" style="width:130px; display:inline-block;" value="${DB.set.lockStart || '07:00'}" onchange="DB.set.lockStart=this.value; saveDB()"></label>
+        <label>إلى الساعة: <input type="time" class="form-control" style="width:130px; display:inline-block;" value="${DB.set.lockEnd || '15:00'}" onchange="DB.set.lockEnd=this.value; saveDB()"></label>
       </div>
     </div>
   `;
@@ -1265,6 +1785,57 @@ function handleApproveWeights() {
   state.g = null;
   state.msg = 'تم اعتماد الأوزان والتقديرات وتسجيل التعديلات في السحابة';
   saveDB();
+  renderApp();
+}
+
+function renderManagerNotices() {
+  const notices = (DB.notices || []).slice().reverse();
+  const staffCount = DB.users.filter(u => u.role === 'teacher' || u.role === 'agent').length;
+  return `
+    <h1>📢 لوحة التعميمات الإدارية للمدرسة</h1>
+    <p class="helper-text">أرسل تعميماً رسمياً يظهر فوراً في أعلى شاشات المعلمين والوكيل مع متابعة تأكيد الاطلاع.</p>
+
+    <div class="kpi-card">
+      <h2>إصدار تعميم جديد</h2>
+      <div class="form-group">
+        <label>عنوان التعميم <span class="required-star">*</span></label>
+        <input id="not_title" class="form-control" placeholder="مثال: موعد تسليم كشوف درجات أعمال السنة">
+      </div>
+      <div class="form-group">
+        <label>نص التعميم <span class="required-star">*</span></label>
+        <textarea id="not_body" class="form-control" style="min-height:80px;" placeholder="اكتب تفاصيل التعميم..."></textarea>
+      </div>
+      <div class="ok-msg">${state.msg || ''}</div>
+      <button class="btn btn-primary" onclick="handlePublishNotice()">نشر التعميم لجميع المعلمين</button>
+    </div>
+
+    <div class="table-card" style="margin-top:18px;">
+      <table class="rasd-table">
+        <thead><tr><th>التاريخ</th><th>العنوان</th><th>التفاصيل</th><th>تأكيد الاطلاع</th></tr></thead>
+        <tbody>
+          ${notices.map(n => `
+            <tr>
+              <td>${formatDateAr(n.date)}</td>
+              <td><strong>${n.title}</strong></td>
+              <td>${n.body}</td>
+              <td>${statusBadge(`${toAr((n.ackBy || []).length)} / ${toAr(staffCount)} اطلعوا`, 'blue')}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function handlePublishNotice() {
+  const title = document.getElementById('not_title').value.trim();
+  const body = document.getElementById('not_body').value.trim();
+  if (!title || !body) return;
+  DB.notices = DB.notices || [];
+  DB.notices.push({ id: ++DB.seq, title, body, by: U.name, date: TODAY, ackBy: [] });
+  auditLog('التعميمات', 'نشر تعميم', '—', title);
+  state.msg = 'تم نشر التعميم الإداري بنجاح';
+  saveDB(true);
   renderApp();
 }
 
@@ -1307,8 +1878,8 @@ function renderManagerDashboard() {
         <div class="kpi-value">٪${stN ? fmtDec(ab / stN * 100) : '—'}</div>
       </div>
       <div class="kpi-card" style="border-inline-start-color: var(--green);">
-        <div class="field-label">متوسط المدرسة الموزون</div>
-        <div class="kpi-value">${allActive.length ? fmtDec(avgArr(allActive.map(s => calcStudentTotal(s.id).tot))) : '—'}</div>
+        <div class="field-label">متوسط المدرسة العام (كل المواد)</div>
+        <div class="kpi-value">٪${allActive.length ? fmtDec(avgArr(allActive.map(s => calcStudentAllSubjects(s.id).pct))) : '—'}</div>
       </div>
       <div class="kpi-card" style="border-inline-start-color: var(--amber);">
         <div class="field-label">اكتمال الرصد اليوم</div>
@@ -1356,9 +1927,8 @@ function renderManagerDashboard() {
 }
 
 // =========================================================================
-// 6. شاشات مسؤول النظام (الطلاب + بطاقات QR + المعلمون + الفصول والمواد + التدقيق + التهيئة)
+// 6. شاشات مسؤول النظام (الطلاب + QR + المعلمون + المدرسة + التدقيق + الترحيل والأرشفة)
 // =========================================================================
-
 function renderAdminStudents() {
   const ro = roster(state.cid);
   const im = state.imp;
@@ -1403,7 +1973,7 @@ function renderAdminStudents() {
                 </td>
                 <td>${p ? statusBadge(toAr(p.code), 'blue') : '—'}</td>
                 <td style="display:flex; gap:6px; flex-wrap:wrap;">
-                  <a href="${buildWhatsAppLinkForStudent(s.id)}" target="_blank" rel="noopener" class="btn btn-whatsapp btn-sm" title="إرسال الكود لولي الأمر عبر واتساب">💬 إرسال الكود</a>
+                  <a href="${buildWhatsAppLinkForStudent(s.id)}" target="_blank" rel="noopener" class="btn btn-whatsapp btn-sm">💬 إرسال الكود</a>
                   <button class="btn btn-secondary btn-sm" onclick="handleArchiveStudent(${s.id})">أرشفة</button>
                 </td>
               </tr>
@@ -1528,7 +2098,6 @@ function handleConfirmImport() {
   renderApp();
 }
 
-// 6.2 شاشة طباعة بطاقات دخول أولياء الأمور QR Code (جديدة!)
 function renderAdminQRCards() {
   const ro = roster(state.cid);
   const cls = getCls(state.cid);
@@ -1577,7 +2146,6 @@ function renderAdminQRCards() {
   `;
 }
 
-// 6.3 شاشة إدارة المعلمين والمستخدمين
 function renderAdminStaff() {
   return `
     <div>
@@ -1743,7 +2311,6 @@ function handleToggleUserActive(uid) {
   renderApp();
 }
 
-// 6.4 شاشة إعدادات المدرسة والفصول والمواد
 function renderAdminSchoolSettings() {
   return `
     <div>
@@ -1864,7 +2431,6 @@ function handleAddSubject() {
   renderApp();
 }
 
-// 6.5 سجل العمليات
 function renderAdminAudit() {
   return `
     <h1>سجل العمليات (Audit Log — متطلب و١١)</h1>
@@ -1901,11 +2467,12 @@ function renderAdminAudit() {
   `;
 }
 
-// 6.6 النسخ الاحتياطي وتهيئة المدرسة الفعلية
+// الترحيل السنوي وأرشفة الأعوام + النسخ الاحتياطي
 function renderAdminBackup() {
+  const archives = DB.archives || [];
   return `
-    <h1>النسخ الاحتياطي والتهيئة الفعلية للمدرسة</h1>
-    <p class="helper-text">تصدير نسخة احتياطية كاملة، أو تفريغ البيانات التجريبية لبدء العمل الفعلي ببيانات مدرستك الحقيقية.</p>
+    <h1>الترحيل السنوي والأرشفة والنسخ الاحتياطي</h1>
+    <p class="helper-text">إدارة دورة حياة البيانات عبر الأعوام الدراسية المتتالية وحفظ النسخ الاحتياطية.</p>
 
     <div class="kpi-card">
       <h2>١. تصدير واستعادة ملف النسخة الاحتياطية (JSON)</h2>
@@ -1918,10 +2485,27 @@ function renderAdminBackup() {
       </div>
     </div>
 
-    <div class="kpi-card" style="border-inline-start-color: var(--red); margin-top:16px;">
-      <h2>٢. بدء التشغيل الفعلي (تفريغ الطلاب والغياب التجريبي)</h2>
+    <div class="kpi-card" style="border-inline-start-color:var(--teal-dark); margin-top:16px;">
+      <h2>٢. إغلاق العام الدراسي وترحيل الطلاب لعام جديد</h2>
       <p class="helper-text" style="margin-bottom:12px;">
-        عند الانتهاء من التجربة والاستعداد لإدخال بيانات مدرستك الحقيقية، اضغط أدناه لمسح الـ ٦٠ طالباً التجريبيين والبدء بقاعدة بيانات نظيفة مع الإبقاء على حسابات الموظفين والفصول.
+        يحفظ ملخص العام الحالي (${DB.set.academicYear || '٢٠٢٦ / ٢٠٢٧'}) في الأرشيف، ويصفر سجل الغياب والدرجات لبدء العام الجديد مع الإبقاء على كافة الطلاب وأكواد أولياء أمورهم.
+      </p>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+        <input id="next_year_label" class="form-control" style="width:220px;" value="٢٠٢٧ / ٢٠٢٨" placeholder="العام الدراسي الجديد">
+        <button class="btn btn-secondary" onclick="handlePromoteAcademicYear()">🎓 أرشفة العام وترحيل الطلاب</button>
+      </div>
+      ${archives.length ? `
+        <div style="margin-top:12px; font-size:14px;">
+          <strong>الأعوام المؤرشفة سابقاً:</strong>
+          ${archives.map(ar => `<span class="badge badge-blue" style="margin-inline-start:6px;">${ar.year} (${toAr(ar.studentsCount)} طالب)</span>`).join('')}
+        </div>
+      ` : ''}
+    </div>
+
+    <div class="kpi-card" style="border-inline-start-color: var(--red); margin-top:16px;">
+      <h2>٣. بدء التشغيل الفعلي (تفريغ الطلاب والغياب التجريبي)</h2>
+      <p class="helper-text" style="margin-bottom:12px;">
+        عند الانتهاء من التجربة والاستعداد لإدخال بيانات مدرستك الحقيقية، اضغط أدناه لمسح الطلاب التجريبيين والبدء بقاعدة بيانات نظيفة.
       </p>
       <div style="display:flex; gap:12px; flex-wrap:wrap;">
         <button class="btn btn-danger" onclick="startCleanSchoolMode()">🧹 تفريغ البيانات التجريبية والبدء الفعلي</button>
@@ -1930,6 +2514,32 @@ function renderAdminBackup() {
       <div class="${state.msg && state.msg[0] === '!' ? 'error-msg' : 'ok-msg'}" style="margin-top:12px;">${(state.msg || '').replace(/^!/, '')}</div>
     </div>
   `;
+}
+
+function handlePromoteAcademicYear() {
+  const nextYear = document.getElementById('next_year_label').value.trim();
+  if (!nextYear) return;
+  if (!confirm(`سيتم أرشفة سجلات العام (${DB.set.academicYear}) وتصفير الغياب والدرجات لبدء العام (${nextYear}) مع الإبقاء على الطلاب وأكوادهم. هل تريد المتابعة؟`)) return;
+
+  DB.archives = DB.archives || [];
+  DB.archives.push({
+    year: DB.set.academicYear || '٢٠٢٦ / ٢٠٢٧',
+    archivedAt: TODAY,
+    studentsCount: DB.students.filter(s => s.st === 'نشط').length,
+    recordsCount: DB.rec.length
+  });
+
+  DB.rec = [];
+  DB.periodRec = [];
+  DB.excuseReqs = [];
+  DB.ass = [];
+  DB.closed = {};
+  DB.set.academicYear = nextYear;
+  DB.set.termStart = TODAY;
+  auditLog('الترحيل السنوي', 'بدء عام دراسي جديد', '—', nextYear);
+  state.msg = `تمت أرشفة العام السابق وبدء العام الدراسي (${nextYear}) بنجاح!`;
+  saveDB(true);
+  renderApp();
 }
 
 function downloadJSONBackup() {
@@ -1990,17 +2600,18 @@ async function resetCloudSeed() {
 }
 
 // =========================================================================
-// 7. بوابة ولي الأمر (اطلاع فقط على ابنه)
+// 7. بوابة ولي الأمر (اطلاع على الدرجات والغياب + تقديم عذر غياب إلكتروني)
 // =========================================================================
 function renderParentView() {
   const s = getStu(P.sid);
-  const c = calcStudentTotal(s.id);
+  const allSubj = calcStudentAllSubjects(s.id);
   const e = getEnr(s.id);
   const a = absCount(s.id);
   const ls = DB.rec.filter(r => r.sid == s.id && r.st !== 'حاضر').sort((x, y) => y.date.localeCompare(x.date)).slice(0, 8);
+  const myReqs = (DB.excuseReqs || []).filter(r => r.sid == s.id).slice().reverse();
 
   return `
-    <div style="max-width:780px; margin:auto;">
+    <div style="max-width:820px; margin:auto;">
       <div class="kpi-card" style="background:var(--navy); color:#fff; border:none;">
         <h1 style="color:#fff;">${s.name}</h1>
         <p style="color:#cfe0e6;">${getCls(e.cid).grade} — فصل ${toAr(getCls(e.cid).name)} — رقم الجلوس: <strong>${toAr(e.seat)}</strong></p>
@@ -2013,13 +2624,29 @@ function renderParentView() {
           <div class="helper-text">نسبة الغياب: <strong>٪${fmtDec(absPct(s.id))}</strong></div>
         </div>
         <div class="kpi-card" style="border-inline-start-color: var(--green);">
-          <div class="field-label">المتوسط الموزون</div>
-          <div class="kpi-value">${fmtDec(c.tot)}</div>
-          <div class="helper-text">التقدير: <strong>${c.g}</strong></div>
+          <div class="field-label">النسبة العامة (جميع المواد)</div>
+          <div class="kpi-value">٪${fmtDec(allSubj.pct)}</div>
+          <div class="helper-text">التقدير العام: <strong>${allSubj.g}</strong></div>
         </div>
       </div>
 
-      <h2>آخر الغيابات والتأخر</h2>
+      <h2>كشف الدرجات التفصيلي حسب المادة</h2>
+      <div class="table-card">
+        <table class="rasd-table">
+          <thead><tr><th>المادة الدراسية</th><th>المجموع الموزون (١٠٠)</th><th>التقدير</th></tr></thead>
+          <tbody>
+            ${allSubj.perSubj.map(sub => `
+              <tr>
+                <td><strong>${sub.subjName}</strong></td>
+                <td><strong>${fmtDec(sub.tot)}</strong></td>
+                <td>${sub.g}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+
+      <h2 style="margin-top:20px;">آخر الغيابات والتأخر</h2>
       <div class="table-card">
         <table class="rasd-table">
           <thead><tr><th>التاريخ</th><th>الحالة</th><th>السبب</th></tr></thead>
@@ -2035,28 +2662,66 @@ function renderParentView() {
         </table>
       </div>
 
-      <h2 style="margin-top:20px;">كشف الدرجات التفصيلي</h2>
-      <div class="table-card">
-        <table class="rasd-table">
-          <thead><tr><th>نوع التقييم</th><th>الوزن النسبي</th><th>النقاط المكتسبة</th></tr></thead>
-          <tbody>
-            ${DB.types.map(t => {
-              const p = calcTypePoints(s.id, t);
-              return `
-                <tr>
-                  <td><strong>${t.name}</strong></td>
-                  <td>٪${toAr(getWeight(t.id))}</td>
-                  <td><strong>${p == null ? '—' : fmtDec(p)}</strong></td>
-                </tr>
-              `;
-            }).join('')}
-          </tbody>
-        </table>
-      </div>
+      <div class="kpi-card" style="margin-top:20px; border-inline-start-color:var(--turquoise);">
+        <h2>📩 تقديم عذر غياب / طلب استئذان لإدارة المدرسة</h2>
+        <p class="helper-text" style="margin-bottom:10px;">يصل الطلب مباشرة إلى وكيل المرحلة لاعتماده وتحويل الغياب إلى «بعذر».</p>
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:12px;">
+          <div class="form-group">
+            <label>تاريخ الغياب / الاستئذان</label>
+            <input id="par_exc_date" type="date" class="form-control" value="${TODAY}">
+          </div>
+          <div class="form-group">
+            <label>السبب</label>
+            <select id="par_exc_reason" class="form-control">
+              <option value="عذر طبي">عذر طبي</option>
+              <option value="مرض">مرض</option>
+              <option value="ظروف أسرية">ظروف أسرية</option>
+              <option value="أخرى">أخرى</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>ملاحظة توضيحية (اختياري)</label>
+            <input id="par_exc_note" class="form-control" placeholder="مثال: زيارة طبيب الأسنان">
+          </div>
+        </div>
+        <div class="ok-msg">${state.msg || ''}</div>
+        <button class="btn btn-primary" onclick="handleParentSubmitExcuse()">إرسال العذر إلى الوكيل</button>
 
-      <p class="helper-text" style="margin-top:14px;">منفذ اطلاع فقط — لا يتيح التعديل ولا عرض بيانات أي طالب آخر.</p>
+        ${myReqs.length ? `
+          <div style="margin-top:14px;">
+            <strong>حالة طلباتك السابقة:</strong>
+            ${myReqs.map(r => `
+              <div style="font-size:14.5px; margin-top:4px;">
+                • ${formatDateAr(r.date)} (${r.reason}):
+                ${r.status === 'pending' ? statusBadge('قيد المراجعة', 'amber') : (r.status === 'approved' ? statusBadge('تم القبول ✓', 'green') : statusBadge('مرفوض', 'red'))}
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+      </div>
     </div>
   `;
+}
+
+function handleParentSubmitExcuse() {
+  const date = document.getElementById('par_exc_date').value;
+  const reason = document.getElementById('par_exc_reason').value;
+  const note = document.getElementById('par_exc_note').value.trim();
+  if (!date) return;
+
+  DB.excuseReqs = DB.excuseReqs || [];
+  DB.excuseReqs.push({
+    id: ++DB.seq,
+    sid: P.sid,
+    date,
+    reason,
+    note,
+    status: 'pending'
+  });
+  auditLog('طلب عذر ولي أمر', stuName(P.sid) + ' — ' + date, '—', reason);
+  state.msg = 'تم إرسال العذر إلى وكيل المرحلة بنجاح!';
+  saveDB(true);
+  renderApp();
 }
 
 window.addEventListener('DOMContentLoaded', () => {
