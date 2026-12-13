@@ -529,10 +529,28 @@ function hasUnsavedChanges() {
   return pendingPatchQueue.length > 0;
 }
 
+let saveBannerExpanded = false;
+function toggleSaveBanner() {
+  saveBannerExpanded = !saveBannerExpanded;
+  updateSaveBanner();
+}
 function updateSaveBanner() {
   const banner = document.getElementById('save-alert-banner');
   const textEl = document.getElementById('save-alert-text');
   if (!banner || !textEl) return;
+  const chip = document.getElementById('sync-warn-chip');
+  const droppedN = getDroppedOpsCount();
+  const hasProblem = pendingPatchQueue.length > 0 || droppedN > 0 || !!lastSaveErrorReason;
+  if (chip) {
+    if (hasProblem) {
+      chip.style.display = 'inline-block';
+      chip.textContent = '⚠️ ' + toAr(pendingPatchQueue.length > 0 ? pendingPatchQueue.length : droppedN) + (droppedN > 0 && pendingPatchQueue.length === 0 ? ' لم يُحفظ' : ' معلّق');
+    } else {
+      chip.style.display = 'none';
+      saveBannerExpanded = false;
+    }
+  }
+  if (!saveBannerExpanded) { banner.style.display = 'none'; return; }
   if (pendingPatchQueue.length > 0) {
     banner.style.display = 'flex';
     if (typeof isOfflineMode !== 'undefined' && isOfflineMode) {
