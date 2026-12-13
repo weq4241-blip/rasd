@@ -585,15 +585,40 @@ async function recoverDroppedOps() {
     const patch = d && d.entry;
     if (!patch || typeof patch !== 'object') return;
     const fixed = {};
+    const subFields = {};
     Object.keys(patch).forEach(k => {
-      let v = patch[k];
-      if (k.indexOf('ass/') === 0 && v && typeof v === 'object') {
-        const en = (typeof DB !== 'undefined' && Array.isArray(DB.enr)) ? DB.enr.find(e => e.sid == v.sid) : null;
-        const cls = String(v.cls || (en ? en.cid : ''));
-        if (!cls || cls === 'undefined' || cls === 'null') return;
-        v = Object.assign({}, v, { cls: cls });
-      }
+      const v = patch[k];
+      const parts = String(k).split('/');
+      if (parts.length > 2) { const b = parts.slice(0, 2).join('/'); (subFields[b] = subFields[b] || {})[parts.slice(2).join('/')] = v; return; }
       fixed[k] = v;
+    });
+    Object.keys(subFields).forEach(base => {
+      if (fixed[base] !== undefined) return;
+      const key = base.split('/')[1];
+      const en = (typeof DB !== 'undefined' && Array.isArray(DB.enr)) ? DB.enr.find(e => String(e.sid) === String(String(key).split('_')[0])) : null;
+      const existing = (typeof DB !== 'undefined' && Array.isArray(DB.ass)) ? DB.ass.find(a => a && String(a.id) === String(key)) : null;
+      const fields = Object.assign({}, subFields[base]);
+      if (base.indexOf('ass/') === 0) {
+        const seg = String(key).split('_');
+        const rec = {
+          id: key,
+          sid: Number(seg[0]),
+          subjId: Number(seg[1] || 1),
+          t: Number(seg[2] || 1),
+          wk: Number(seg[3] || 1),
+          sc: (existing && existing.sc != null) ? existing.sc : fields.sc,
+          cls: String(fields.cls || (en ? en.cid : '')),
+          date: (existing && existing.date) || (typeof getToday === 'function' ? getToday() : ''),
+          updatedAt: Date.now()
+        };
+        if (rec.sc == null || rec.sc === '' || !rec.cls || rec.cls === 'undefined') return;
+        fixed[base] = rec;
+      } else if (base.indexOf('rec/') === 0) {
+        const seg = String(key).split('_');
+        const rec = { sid: Number(seg[0]), date: seg[1], st: fields.st, cls: String(fields.cls || (en ? en.cid : '')) };
+        if (!rec.st || !rec.cls || rec.cls === 'undefined') return;
+        fixed[base] = rec;
+      }
     });
     if (Object.keys(fixed).length) { queuePatchWrite(fixed, false); requeued++; }
   });
@@ -1268,8 +1293,21 @@ function groupPatchByRecord(patch) {
   }
   const out = [];
   for (const g of groups.values()) {
-    if (g.scalar !== undefined && Object.keys(g.body).length === 0) out.push({ path: g.path, body: g.scalar, method: 'PUT' });
-    else out.push({ path: g.path, body: g.body, method: 'PATCH' });
+    if (g.scalar !== undefined) {
+      // سجل كامل + حقول فرعية لنفس السجل: يُرسل السجل كامل (PUT) مع دمج الحقول الفرعية
+      // وإلا فُقد السجل وبقيت حقول فقط، فترفضه القواعد (sid/t/sc أو sid/date/st ناقصة)
+      let body = g.scalar;
+      if (body && typeof body === 'object' && !Array.isArray(body)) {
+        const extraKeys = Object.keys(g.body).filter(k => !k.includes('/'));
+        if (extraKeys.length) {
+          body = Object.assign({}, body);
+          extraKeys.forEach(k => { body[k] = g.body[k]; });
+        }
+      }
+      out.push({ path: g.path, body: body, method: 'PUT' });
+    } else {
+      out.push({ path: g.path, body: g.body, method: 'PATCH' });
+    }
   }
   return out;
 }
