@@ -1155,6 +1155,11 @@ function renderApp() {
   };
 
   viewEl.innerHTML = viewsMap[U.role][currentView]();
+  if (state.focusGradeSid != null) {
+    const target = document.querySelector(`.grade-input[data-idx="${state.focusGradeSid}"]:not([disabled])`);
+    state.focusGradeSid = null;
+    if (target) { target.focus(); if (target.select) target.select(); }
+  }
 }
 
 // الملاحظتان ٥ و٢٢: شاشة تغيير كلمة المرور الذاتية للمستخدم المسجل
@@ -1987,8 +1992,10 @@ function renderTeacherGrades() {
             const c = calcStudentTotal(s.id, mySubjId);
             const inp = t.id == 2
               ? `<strong>${toAr(attScore(s.id))}</strong> <span class="helper-text">(مشتقة من الغياب)</span>`
-              : `<input type="number" step="1" min="0" max="${t.max}" class="form-control" style="width:105px; min-height:42px;"
+              : `<input type="number" step="1" min="0" max="${t.max}" class="form-control grade-input" data-idx="${s.id}"
+                  style="width:105px; min-height:42px;"
                   value="${a ? a.sc : ''}" placeholder="${closeRec ? '—' : 'ناقص'}" ${closeRec ? 'disabled title="تم الانتهاء من الرصد"' : ''}
+                  onkeydown="handleGradeKey(event, this)"
                   onchange="handleSaveScore(${s.id}, this.value)">`;
             return `
               <tr class="${t.id != 2 && !a ? 'row-pending' : ''}">
@@ -2005,6 +2012,21 @@ function renderTeacherGrades() {
       </table>
     </div>
   `;
+}
+
+// التنقل بلوحة المفاتيح بين خانات الدرجات: Tab للأسفل، Shift+Tab للأعلى، Enter للحفظ والانتقال
+function handleGradeKey(ev, el) {
+  if (ev.key !== 'Tab' && ev.key !== 'Enter') return;
+  ev.preventDefault();
+  const list = Array.from(document.querySelectorAll('.grade-input:not([disabled])'));
+  const i = list.indexOf(el);
+  if (i === -1) return;
+  const nextIdx = ev.shiftKey ? i - 1 : i + 1;
+  const nextEl = list[nextIdx] || null;
+  const sid = Number(el.getAttribute('data-idx'));
+  state.focusGradeSid = nextEl ? Number(nextEl.getAttribute('data-idx')) : sid;
+  const val = el.value;
+  if (val !== '') handleSaveScore(sid, val); else renderApp();
 }
 
 // الملاحظة ٣: حفظ الدرجة بمفتاح السجل ass/<sid>_<subjId>_<t>_<wk>
