@@ -1279,6 +1279,9 @@ function renderTeacherHome() {
   const ro = myClasses.length ? roster(state.cid) : [];
   const mySubjId = U.subjId || 1;
   const miss = ro.filter(s => !(DB.ass || []).some(a => a.sid == s.id && (a.subjId || 1) == mySubjId && a.t == 1 && a.wk == 4)).length;
+  const gradeHomeWk = 4;
+  const gradeHomeRec = (DB.gradeClose || {})[gradeCellKey(state.cid, mySubjId, 1, gradeHomeWk)] || null;
+  const gradeHomeState = { wk: gradeHomeWk, rec: gradeHomeRec };
   const atRisk = detectAtRiskStudents().slice(0, 4);
 
   return `
@@ -1304,10 +1307,15 @@ function renderTeacherHome() {
         ` : `<div class="kpi-value" style="font-size:24px;">✓ ${myClasses.length ? 'اكتمل رصد الفصول' : 'لا توجد فصول'}</div>`}
       </div>
 
-      <div class="kpi-card">
-        <div class="field-label">مهام درجات ناقصة (${escapeHtml(getSubj(mySubjId).name)})</div>
-        <p style="margin:8px 0;">التقييم الأسبوعي (٤) — فصل ${escapeHtml(toAr((getCls(state.cid) || {}).name || '—'))}: <strong style="color:var(--red);">${toAr(miss)} درجة ناقصة</strong></p>
-        <button class="btn btn-secondary" style="width:100%;" ${!myClasses.length ? 'disabled' : ''} onclick="goView('grades')">إدخال الدرجات الآن</button>
+      <div class="kpi-card" style="border-inline-start-color:${gradeHomeState.rec ? 'var(--green)' : 'var(--turquoise)'};">
+        <div class="field-label">إدخال الدرجات (${escapeHtml(getSubj(mySubjId).name)}) — التقييم الأسبوعي (${toAr(gradeHomeState.wk)}) — فصل ${escapeHtml(toAr((getCls(state.cid) || {}).name || '—'))}</div>
+        ${gradeHomeState.rec
+          ? `<div class="kpi-value" style="font-size:22px; color:var(--green);">✓ اكتمل إدخال الدرجات</div>
+             <div class="helper-text">أنهاها: ${escapeHtml(gradeHomeState.rec.by || '—')} — بتاريخ ${escapeHtml(formatDateAr(gradeHomeState.rec.at || ''))}</div>
+             <button class="btn btn-secondary" style="width:100%; margin-top:8px;" onclick="goView('grades')">عرض الخانة</button>`
+          : `<div class="kpi-value" style="font-size:22px;">⏳ إدخال الدرجات جارٍ</div>
+             <div class="helper-text">لم يُسجَّل الانتهاء من هذه الخانة بعد${miss > 0 ? ' — ' + toAr(miss) + ' خانة لم تُرصد' : ''}</div>
+             <button class="btn btn-primary" style="width:100%; margin-top:8px;" ${!myClasses.length ? 'disabled' : ''} onclick="goView('grades')">متابعة إدخال الدرجات</button>`}
       </div>
 
       <div class="kpi-card" style="border-inline-start-color: var(--amber);">
@@ -1838,6 +1846,56 @@ function handleReopenGradeCell() {
   }
 }
 
+// قائمة الخانات المنتهية — تظهر لأعلى مسؤول النظام مع زر إعادة الفتح
+function renderClosedGradeCells() {
+  const rows = Object.keys(DB.gradeClose || {}).map(k => {
+    const seg = String(k).split('_');
+    const rec = DB.gradeClose[k] || {};
+    return {
+      key: k,
+      cls: (getCls(Number(seg[0])) || {}).name || seg[0],
+      subj: (getSubj(Number(seg[1])) || {}).name || seg[1],
+      type: ((DB.types || []).find(x => x.id == seg[2]) || {}).name || seg[2],
+      wk: seg[3],
+      rec
+    };
+  }).sort((x, y) => (y.rec.ts || 0) - (x.rec.ts || 0));
+  if (!rows.length) return '';
+  return `
+    <div class="table-card" style="margin-bottom:16px;">
+      <h3 style="margin:0 0 10px;">🔒 الخانات المنتهية (تم إدخال درجاتها) — إعادة الفتح لأعلى مسؤول النظام</h3>
+      <table class="rasd-table">
+        <thead><tr><th>الفصل</th><th>المادة</th><th>المكوّن</th><th>الأسبوع</th><th>أنهاها</th><th>التاريخ</th><th>إجراء</th></tr></thead>
+        <tbody>
+          ${rows.map(r => `<tr>
+            <td>فصل ${escapeHtml(toAr(r.cls))}</td>
+            <td>${escapeHtml(r.subj)}</td>
+            <td>${escapeHtml(r.type)}</td>
+            <td>${escapeHtml(toAr(r.wk))}</td>
+            <td>${escapeHtml(r.rec.by || '—')}</td>
+            <td>${escapeHtml(formatDateAr(r.rec.at || ''))}</td>
+            <td><button class="btn btn-secondary btn-sm" onclick="reopenGradeCellByKey('${escapeHtml(r.key)}')">🔓 إعادة الفتح</button></td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>`;
+}
+function reopenGradeCellByKey(key) {
+  try {
+    if (!isProtectedAdmin(U)) { state.err = 'إعادة الفتح مقصورة على أعلى مسؤول النظام'; renderApp(); return; }
+    const rec = (DB.gradeClose || {})[key];
+    if (!rec) return;
+    if (!confirm('إعادة فتح رصد هذه الخانة للتعديل؟')) return;
+    const seg = String(key).split('_');
+    const label = 'إعادة فتح رصد ' + getSubj(Number(seg[1])).name + ' — ' + ((DB.types || []).find(x => x.id == seg[2]) || {}).name + ' — الأسبوع ' + toAr(seg[3]) + ' — فصل ' + toAr((getCls(Number(seg[0])) || {}).name || '');
+    delete DB.gradeClose[key];
+    const auditPatch = buildAuditPatch('الدرجات', label, 'مغلق بواسطة ' + rec.by, 'أُعيد الفتح');
+    queuePatchWrite({ [`gradeClose/${key}`]: null, ...auditPatch }, true);
+    state.msg = '✓ تم إعادة فتح الرصد للتعديل';
+    renderApp();
+  } catch (err) { state.err = err.message; renderApp(); }
+}
+
 // شاشة رصد الدرجات
 function renderTeacherGrades() {
   const myClasses = allowedClassesForUser();
@@ -1892,6 +1950,7 @@ function renderTeacherGrades() {
       </div>
     </div>
     <div class="ok-msg">${escapeHtml(state.msg || '')}</div>
+    ${isProtectedAdmin(U) ? renderClosedGradeCells() : ''}
     ${getWeight(t.id) === null ? '<div class="error-msg">⚠️ وزن هذا المكوّن غير مُعرَّف في إعدادات الأوزان.</div>' : ''}
     <div class="error-msg">${escapeHtml(state.err || '')}</div>
 
