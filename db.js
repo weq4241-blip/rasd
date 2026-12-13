@@ -1043,8 +1043,10 @@ async function flushPatchQueue() {
     // 1. فحص رقم الإصدار البعيد (rev) لاكتشاف أي تعارض ودمجه بدون فقدان الطابور
     const revRes = await fetch(`${FIREBASE_BASE_URL}/rev.json${getAuthQuery()}`);
     if (!revRes.ok) {
+      const body = await revRes.text().catch(() => '');
       const err = new Error('REV_CHECK_' + revRes.status);
       err.httpStatus = revRes.status;
+      err.permissionDenied = /permission denied/i.test(body);
       throw err;
     }
     const remoteRev = Number((await revRes.json()) || 0);
@@ -1053,60 +1055,109 @@ async function flushPatchQueue() {
       await fetchAndMergeCloudConflict();
     }
 
-    // 2. أخذ نسخة من الطابور دون تفريغه إلا بعد نجاح PATCH فعلياً (الملاحظة ٢)
+    // 2. إرسال كل عملية على حدة: العملية المرفوضة تُسجَّل وتُسقَط بدل ما تقفل الطابور
     const batch = pendingPatchQueue.slice();
-    const mergedPatch = {};
+    let nextRev = Math.max(loadedCloudRev, remoteRev);
+    const doneOps = [];
+    const droppedOps = [];
+    let sessionExpired = false;
+    let rulesRejected = 0;
+    let networkError = false;
+
     for (const item of batch) {
       const resolved = typeof item.entry === 'function' ? item.entry() : item.entry;
-      if (resolved && typeof resolved === 'object') {
-        Object.assign(mergedPatch, resolved);
+      if (!resolved || typeof resolved !== 'object') { doneOps.push(item); continue; }
+      const opRev = nextRev + 1;
+      const groups = groupPatchByRecord({ ...resolved, rev: opRev });
+      let opOk = true;
+      for (const g of groups) {
+        let res;
+        try {
+          res = await fetch(`${FIREBASE_BASE_URL}/${g.path}.json${getAuthQuery()}`, {
+            method: g.method || 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(g.body)
+          });
+        } catch (e) {
+          networkError = true; opOk = false; break;
+        }
+        if (!res.ok) {
+          const body = await res.text().catch(() => '');
+          const denied = /permission denied/i.test(body);
+          if (denied || res.status === 403) {
+            rulesRejected++;
+            droppedOps.push({ item, path: g.path, status: res.status, reason: 'rules' });
+          } else if (res.status === 401) {
+            sessionExpired = true;
+          } else {
+            networkError = true;
+          }
+          opOk = false;
+          break;
+        }
+      }
+      if (opOk) { doneOps.push(item); nextRev = opRev; }
+      if (sessionExpired || networkError) break;
+    }
+
+    if (doneOps.length || droppedOps.length) {
+      const removeSet = new Set([...doneOps, ...droppedOps.map(d => d.item)]);
+      pendingPatchQueue = pendingPatchQueue.filter(x => !removeSet.has(x));
+      idbDeleteOperations([...removeSet].map(x => x.opId).filter(Boolean));
+      if (droppedOps.length) {
+        droppedOps.forEach(d => {
+          try { console.warn('RASD_DROPPED_OP', d.path, d.status, JSON.stringify(d.item.entry).slice(0, 200)); } catch (e) {}
+        });
+        try {
+          const prev = JSON.parse(localStorage.getItem('RASD_DROPPED_OPS') || '[]');
+          const add = droppedOps.map(d => ({ ts: Date.now(), path: d.path, status: d.status, entry: d.item.entry }));
+          localStorage.setItem('RASD_DROPPED_OPS', JSON.stringify(prev.concat(add).slice(-100)));
+        } catch (e) {}
       }
     }
 
-    const nextRev = Math.max(loadedCloudRev, remoteRev) + 1;
-    mergedPatch['rev'] = nextRev;
-
-    const groups = groupPatchByRecord(mergedPatch);
-    for (const g of groups) {
-      const patchRes = await fetch(`${FIREBASE_BASE_URL}/${g.path}.json${getAuthQuery()}`, {
-        method: g.method || 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(g.body)
-      });
-      if (!patchRes.ok) {
-        const err = new Error('PATCH_FAILED_' + patchRes.status);
-        err.httpStatus = patchRes.status;
-        err.failedPath = g.path;
-        throw err;
-      }
-    }
-
-    // نجاح الحفظ: إزالة العناصر المرسلة فقط من بداية الطابور
-    pendingPatchQueue.splice(0, batch.length);
     DB.rev = nextRev;
     loadedCloudRev = nextRev;
     retryAttemptCount = 0;
-    lastSaveErrorReason = '';
     isOfflineMode = false;
     saveOfflineMetaOnly();
-    idbDeleteOperations(batch.map(b => b.opId).filter(Boolean));
     idbSaveSnapshot(DB);
     idbSaveSession();
     updateConnectionAndQueueUI();
-    if (seatIndexDirty) {
+
+    if (sessionExpired) {
+      lastSaveErrorReason = 'انتهت الجلسة — سجّل الدخول من جديد';
+      setSyncStatus('sync-offline', '⚠️ انتهت الجلسة — سجّل الدخول من جديد');
+    } else if (networkError) {
+      lastSaveErrorReason = 'تعذر الاتصال بالشبكة';
+      setSyncStatus('sync-offline', '📴 تعذر الاتصال — ستُرسل التعديلات عند رجوع الشبكة');
+    } else if (rulesRejected) {
+      lastSaveErrorReason = 'مرفوض من قواعد الأمان';
+      setSyncStatus('sync-ok', '🟢 متصل — ' + rulesRejected + ' تعديل مرفوض من القواعد');
+    } else {
+      lastSaveErrorReason = '';
+      setSyncStatus('sync-ok', '🟢 متصل بالسحابة');
+    }
+    updateSaveBanner();
+    if (seatIndexDirty && !sessionExpired && !networkError) {
       seatIndexDirty = false;
       try { await refreshSeatIndex(false); } catch (e) {}
     }
+    if (!sessionExpired && !networkError && pendingPatchQueue.length > 0) {
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(flushPatchQueue, 800);
+    }
   } catch (err) {
     // تصنيف سبب الفشل بوضوح للمستخدم (الملاحظتان ٤ و٢٤)
-    if (err.httpStatus === 401) {
+    if (err.permissionDenied || err.httpStatus === 403) {
+      lastSaveErrorReason = 'مرفوض من قواعد الأمان';
+      setSyncStatus('sync-offline', '🔒 مرفوض من قواعد الأمان');
+    } else if (err.httpStatus === 401) {
       lastSaveErrorReason = 'انتهت الجلسة — سجّل الدخول من جديد';
       setSyncStatus('sync-offline', '⚠️ انتهت الجلسة — سجّل الدخول من جديد');
       updateSaveBanner();
       isFlushingQueue = false;
       return;
-    } else if (err.httpStatus === 403) {
-      lastSaveErrorReason = 'مرفوض من قواعد الأمان';
     } else {
       lastSaveErrorReason = 'تعذر الاتصال بالشبكة';
     }
