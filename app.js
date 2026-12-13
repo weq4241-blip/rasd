@@ -3336,6 +3336,42 @@ function handleRestoreArchivedStudent(sid) {
 }
 
 // الملاحظة ١٦: تمرير المعرّف فقط داخل onclick وقراءة البيانات من DB داخل الدالة
+// فتح الرصد للجميع: حضور كل الفصول في يوم واحد + كل خانات الدرجات — لأعلى مسؤول النظام فقط
+function handleBulkReopenAttendance() {
+  try {
+    if (!isProtectedAdmin(U)) { state.msg = '!فتح الرصد للجميع مقصور على أعلى مسؤول النظام'; renderApp(); return; }
+    assertCanWrite('admin_manage');
+    const today = getToday();
+    const keys = Object.keys(DB.closed || {}).filter(k => DB.closed[k] && String(k).split('_')[1] === today);
+    if (!keys.length) { state.msg = '!لا توجد فصول مغلقة اليوم (' + formatDateAr(today) + ') لفتحها'; renderApp(); return; }
+    const names = keys.map(k => toAr((getCls(Number(String(k).split('_')[0])) || {}).name || '?')).join('، ');
+    if (!confirm('فتح رصد الحضور لجميع الفصول المغلقة اليوم (' + formatDateAr(today) + ')?\nعدد الفصول: ' + toAr(keys.length) + ' — ' + names)) return;
+    const patch = {};
+    keys.forEach(k => { patch[`closed/${k}`] = null; });
+    const auditPatch = buildAuditPatch('الحضور', 'فتح الرصد للجميع — ' + formatDateAr(today), toAr(keys.length) + ' فصل مغلق', 'أُعيد الفتح');
+    keys.forEach(k => { delete DB.closed[k]; });
+    queuePatchWrite({ ...patch, ...auditPatch }, true);
+    state.msg = '✓ تم فتح الرصد لجميع الفصول (' + toAr(keys.length) + ' فصل) — ' + formatDateAr(today);
+    renderApp();
+  } catch (err) { state.msg = '!' + err.message; renderApp(); }
+}
+function handleBulkReopenGrades() {
+  try {
+    if (!isProtectedAdmin(U)) { state.msg = '!فتح رصد الدرجات للجميع مقصور على أعلى مسؤول النظام'; renderApp(); return; }
+    assertCanWrite('admin_manage');
+    const keys = Object.keys(DB.gradeClose || {});
+    if (!keys.length) { state.msg = '!لا توجد خانات درجات منتهية لفتحها'; renderApp(); return; }
+    if (!confirm('فتح رصد الدرجات لجميع الخانات المنتهية؟\nعدد الخانات: ' + toAr(keys.length))) return;
+    const patch = {};
+    keys.forEach(k => { patch[`gradeClose/${k}`] = null; });
+    const auditPatch = buildAuditPatch('الدرجات', 'فتح رصد الدرجات للجميع', toAr(keys.length) + ' خانة منتهية', 'أُعيد الفتح');
+    keys.forEach(k => { delete DB.gradeClose[k]; });
+    queuePatchWrite({ ...patch, ...auditPatch }, true);
+    state.msg = '✓ تم فتح رصد الدرجات لجميع الخانات (' + toAr(keys.length) + ')';
+    renderApp();
+  } catch (err) { state.msg = '!' + err.message; renderApp(); }
+}
+
 function renderAdminReopenDay() {
   const closedKeys = Object.keys(DB.closed || {}).filter(k => DB.closed[k]);
   const parsedEntries = closedKeys.map(k => {
@@ -3351,6 +3387,17 @@ function renderAdminReopenDay() {
     </div>
 
     <div class="${state.msg && state.msg[0] === '!' ? 'error-msg' : 'ok-msg'}">${escapeHtml((state.msg || '').replace(/^!/, ''))}</div>
+
+    <div class="kpi-card" style="margin-bottom:16px; display:flex; gap:12px; flex-wrap:wrap; align-items:center; justify-content:space-between;">
+      <div>
+        <div class="field-label">فتح الرصد للجميع (مرة واحدة)</div>
+        <div class="helper-text">يفتح كل الفصول المغلقة اليوم في الحضور، وكل خانات الدرجات المنتهية — ويُسجَّل في سجل العمليات باسمك.</div>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="btn btn-primary" onclick="handleBulkReopenAttendance()">🔓 فتح رصد الحضور للجميع</button>
+        <button class="btn btn-secondary" onclick="handleBulkReopenGrades()">🔓 فتح رصد الدرجات للجميع</button>
+      </div>
+    </div>
 
     <div class="table-card">
       <table class="rasd-table">
