@@ -543,13 +543,17 @@ function updateSaveBanner() {
     }
   } else if (getDroppedOpsCount() > 0) {
     banner.style.display = 'flex';
-    textEl.textContent = `⚠️ ${toAr(getDroppedOpsCount())} تعديل لم يُحفظ (مرفوض من قواعد الأمان) — اضغط «إعادة إرسال» لاستعادته`;
+    textEl.textContent = `⚠️ ${toAr(getDroppedOpsCount())} تعديل قديم لم يُحفظ (مرفوض من قواعد الأمان) — أعد إرساله أو تجاهله`;
     const rbtn = document.getElementById('save-retry-btn');
     if (rbtn) { rbtn.textContent = 'إعادة إرسال'; rbtn.setAttribute('onclick', 'recoverDroppedOps()'); }
+    const dbtn = document.getElementById('save-dismiss-btn');
+    if (dbtn) dbtn.style.display = 'inline-block';
   } else {
     banner.style.display = 'none';
     const rbtn2 = document.getElementById('save-retry-btn');
     if (rbtn2) { rbtn2.textContent = 'إعادة المحاولة الآن'; rbtn2.setAttribute('onclick', 'retryQueuedWrites()'); }
+    const dbtn2 = document.getElementById('save-dismiss-btn');
+    if (dbtn2) dbtn2.style.display = 'none';
   }
 }
 
@@ -569,6 +573,10 @@ function getDroppedOps() {
   } catch (e) { return []; }
 }
 function getDroppedOpsCount() { return getDroppedOps().length; }
+function dismissDroppedOps() {
+  clearDroppedOpsNotice();
+  try { setSyncStatus('sync-ok', '🟢 متصل ومتزامن'); } catch (e) {}
+}
 function clearDroppedOpsNotice() {
   try { localStorage.removeItem('RASD_DROPPED_OPS'); } catch (e) {}
   lastSaveErrorReason = '';
@@ -581,6 +589,7 @@ async function recoverDroppedOps() {
   try { arr = JSON.parse(localStorage.getItem('RASD_DROPPED_OPS') || '[]'); } catch (e) { arr = []; }
   if (!arr.length) { clearDroppedOpsNotice(); return; }
   let requeued = 0;
+  let skipped = 0;
   arr.forEach(d => {
     const patch = d && d.entry;
     if (!patch || typeof patch !== 'object') return;
@@ -620,7 +629,7 @@ async function recoverDroppedOps() {
         fixed[base] = rec;
       }
     });
-    if (Object.keys(fixed).length) { queuePatchWrite(fixed, false); requeued++; }
+    if (Object.keys(fixed).length) { queuePatchWrite(fixed, false); requeued++; } else { skipped++; }
   });
   try { localStorage.removeItem('RASD_DROPPED_OPS'); } catch (e) {}
   lastSaveErrorReason = '';
@@ -630,6 +639,13 @@ async function recoverDroppedOps() {
     retryTimer = setTimeout(flushPatchQueue, 400);
   } else {
     updateConnectionAndQueueUI();
+  }
+  if (skipped) {
+    setTimeout(() => {
+      try { setSyncStatus('sync-conflict', '⚠️ ' + toAr(skipped) + ' تعديل قديم لا يمكن استعادته (بدون درجة) — تم تجاهله'); } catch (e) {}
+      if (typeof state !== 'undefined') state.msg = '!' + toAr(skipped) + ' تعديل قديم لم يكن فيه درجة محفوظة فلم يمكن استعادته — يرجى إدخال هذه الدرجات مرة أخرى';
+      if (typeof renderApp === 'function') renderApp();
+    }, 2500);
   }
   if (typeof renderApp === 'function') renderApp();
 }
