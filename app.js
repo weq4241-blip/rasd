@@ -1786,6 +1786,57 @@ document.addEventListener('keydown', e => {
   }
 });
 
+// ===== إغلاق رصد الدرجات (تم الانتهاء) لكل خانة: فصل + مادة + مكوّن + أسبوع =====
+function gradeCellKey(cid, subjId, tid, wk) {
+  return `${cid}_${subjId || 1}_${tid}_${wk}`;
+}
+function currentGradeCell() {
+  const t = (DB.types || []).find(x => x.id == state.tid) || (DB.types || [])[0] || { id: 1 };
+  const wk = t.id == 1 ? state.wk : 1;
+  const subjId = U.subjId || 1;
+  return { cid: state.cid, subjId, tid: t.id, wk, key: gradeCellKey(state.cid, subjId, t.id, wk), t };
+}
+function gradeCellCloseInfo() {
+  const c = currentGradeCell();
+  const rec = (DB.gradeClose || {})[c.key];
+  return rec ? { ...c, rec } : null;
+}
+function handleCloseGradeCell() {
+  try {
+    assertCanWrite('grades', state.cid, U.subjId || 1);
+    const c = currentGradeCell();
+    if ((DB.gradeClose || {})[c.key]) return;
+    const rec = { by: U.name, login: U.login, at: getToday(), ts: Date.now() };
+    DB.gradeClose = DB.gradeClose || {};
+    DB.gradeClose[c.key] = rec;
+    const auditPatch = buildAuditPatch('الدرجات', 'إغلاق رصد ' + getSubj(c.subjId).name + ' — ' + c.t.name + (c.t.id == 1 ? ' — الأسبوع ' + toAr(c.wk) : '') + ' — فصل ' + toAr((getCls(c.cid) || {}).name || ''), 'مفتوح', 'تم الانتهاء');
+    queuePatchWrite({ [`gradeClose/${c.key}`]: rec, ...auditPatch }, true);
+    state.msg = '✓ تم تسجيل الانتهاء من رصد هذه الخانة';
+    renderApp();
+  } catch (err) {
+    state.err = err.message;
+    renderApp();
+  }
+}
+function handleReopenGradeCell() {
+  try {
+    if (!isProtectedAdmin(U)) { state.err = 'إعادة فتح الرصد بعد الانتهاء مقصورة على أعلى مسؤول النظام'; renderApp(); return; }
+    assertCanWrite('grades', state.cid, U.subjId || 1);
+    const c = currentGradeCell();
+    const rec = (DB.gradeClose || {})[c.key];
+    if (!rec) return;
+    if (!confirm('إعادة فتح رصد هذه الخانة للتعديل؟')) return;
+    delete DB.gradeClose[c.key];
+    const auditPatch = buildAuditPatch('الدرجات', 'إعادة فتح رصد ' + getSubj(c.subjId).name + ' — ' + c.t.name + (c.t.id == 1 ? ' — الأسبوع ' + toAr(c.wk) : '') + ' — فصل ' + toAr((getCls(c.cid) || {}).name || ''), 'مغلق بواسطة ' + rec.by, 'أُعيد الفتح');
+    queuePatchWrite({ [`gradeClose/${c.key}`]: null, ...auditPatch }, true);
+    state.msg = '✓ تم إعادة فتح الرصد للتعديل';
+    renderApp();
+  } catch (err) {
+    state.err = err.message;
+    renderApp();
+  }
+}
+
 // شاشة رصد الدرجات
 function renderTeacherGrades() {
   const myClasses = allowedClassesForUser();
@@ -1794,6 +1845,8 @@ function renderTeacherGrades() {
   const mySubjId = U.subjId || 1;
   const t = (DB.types || []).find(x => x.id == state.tid) || DB.types[0];
   const wk = t.id == 1 ? state.wk : 1;
+  const closeRec = (DB.gradeClose || {})[gradeCellKey(state.cid, mySubjId, t.id, wk)] || null;
+  const cellTitle = `${getSubj(mySubjId).name} — ${t.name}${t.id == 1 ? ' — الأسبوع ' + toAr(wk) : ''} — فصل ${toAr((getCls(state.cid) || {}).name || '')}`;
 
   return `
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
@@ -1822,6 +1875,22 @@ function renderTeacherGrades() {
       }).join('')}
     </div>
 
+    <div class="kpi-card" style="margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; border-inline-start-color:${closeRec ? 'var(--green)' : 'var(--turquoise)'};">
+      <div>
+        <div class="field-label">حالة رصد هذه الخانة</div>
+        ${closeRec
+          ? `<div style="font-size:17px; font-weight:700; color:var(--green);">✓ تم الانتهاء من الرصد</div>
+             <div class="helper-text">أغلقتها: ${escapeHtml(closeRec.by || '—')} — بتاريخ ${escapeHtml(formatDateAr(closeRec.at || ''))}${closeRec.login ? ' (' + escapeHtml(closeRec.login) + ')' : ''}</div>`
+          : `<div style="font-size:17px; font-weight:700;">⏳ الرصد مفتوح — لم يُسجَّل الانتهاء بعد</div>
+             <div class="helper-text">${escapeHtml(cellTitle)}</div>`}
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        ${closeRec
+          ? (isProtectedAdmin(U) ? `<button class="btn btn-secondary" onclick="handleReopenGradeCell()">🔓 إعادة الفتح للتعديل</button>` : `<span class="badge badge-green">🔒 مغلق بعد الانتهاء</span>`)
+          : `<button class="btn btn-primary" onclick="handleCloseGradeCell()">✓ تم الانتهاء من الرصد</button>`}
+      </div>
+    </div>
+    <div class="ok-msg">${escapeHtml(state.msg || '')}</div>
     ${getWeight(t.id) === null ? '<div class="error-msg">⚠️ وزن هذا المكوّن غير مُعرَّف في إعدادات الأوزان.</div>' : ''}
     <div class="error-msg">${escapeHtml(state.err || '')}</div>
 
@@ -1844,7 +1913,7 @@ function renderTeacherGrades() {
             const inp = t.id == 2
               ? `<strong>${toAr(attScore(s.id))}</strong> <span class="helper-text">(مشتقة من الغياب)</span>`
               : `<input type="number" step="1" min="0" max="${t.max}" class="form-control" style="width:105px; min-height:42px;"
-                  value="${a ? a.sc : ''}" placeholder="ناقص"
+                  value="${a ? a.sc : ''}" placeholder="${closeRec ? '—' : 'ناقص'}" ${closeRec ? 'disabled title="تم الانتهاء من الرصد"' : ''}
                   onchange="handleSaveScore(${s.id}, this.value)">`;
             return `
               <tr class="${t.id != 2 && !a ? 'row-pending' : ''}">
@@ -1870,6 +1939,12 @@ function handleSaveScore(sid, val) {
     const mySubjId = U.subjId || 1;
     const en = getEnr(sid);
     assertCanWrite('grades', en ? en.cid : state.cid, mySubjId);
+    const closeInfo = gradeCellCloseInfo();
+    if (closeInfo) {
+      state.err = 'تم الانتهاء من رصد هذه الخانة — لا يمكن التعديل (بواسطة ' + closeInfo.rec.by + '). أعلى مسؤول النظام فقط يمكنه إعادة الفتح.';
+      renderApp();
+      return;
+    }
 
     const t = DB.types.find(x => x.id == state.tid);
     const wk = t.id == 1 ? state.wk : 1;
