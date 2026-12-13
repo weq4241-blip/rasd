@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rasd-cloud-v3';
+const CACHE_NAME = 'rasd-cloud-v4';
 const ASSETS = ['./', './index.html', './styles.css', './db.js', './app.js', './manifest.json'];
 
 self.addEventListener('install', e => {
