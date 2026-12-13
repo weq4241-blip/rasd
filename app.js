@@ -68,6 +68,12 @@ function validateNewPasswordStrength(pw) {
 // =========================================================================
 const PROTECTED_ADMIN_LOGIN = 'omer.malah';
 const isProtectedAdmin = u => !!u && String(u.login || '').trim().toLowerCase() === PROTECTED_ADMIN_LOGIN;
+// قواعد الأمان تتحقق من الفصل عبر classIds[cls] === true (خريطة)، لا قائمة أرقام
+const classIdsMap = ids => {
+  const m = {};
+  (Array.isArray(ids) ? ids : []).forEach(c => { if (c !== null && c !== undefined && c !== '') m[String(c)] = true; });
+  return m;
+};
 const PROTECTED_ADMIN_MSG = 'حساب أعلى مسؤول النظام (عمر الملاح) محمي — لا يمكن تعديل بياناته أو إيقافه أو حذفه';
 
 // التحقق الصارم من الصلاحيات قبل أي عملية تعديل في البيانات
@@ -3692,7 +3698,7 @@ async function handleCreateStaffUser() {
       newUser.authEmail = staffLoginToEmail(login);
       delete newUser.pendingAuth;
       const staffEntry = { id: login, role };
-      if (role === 'teacher') { staffEntry.subjId = Number(newUser.subjId || 1); staffEntry.classIds = checkedClasses; }
+      if (role === 'teacher') { staffEntry.subjId = Number(newUser.subjId || 1); staffEntry.classIds = classIdsMap(checkedClasses); }
       const auditPatch = buildAuditPatch('المستخدمون', 'إضافة ' + ROLE_TITLES[role], '—', name + ' (' + login + ')');
       state.msg = 'تم إنشاء حساب (' + name + ') في Firebase Auth بنجاح (سيُطلب منه تغيير كلمة المرور عند أول دخول)';
       queuePatchWrite({ [`users/${userId}`]: newUser, [`staffIndex/${authUid}`]: staffEntry, ...auditPatch }, true);
@@ -3713,7 +3719,7 @@ async function handleCreateStaffUser() {
           newUser.authRev = linked.rev;
           delete newUser.pendingAuth;
           const staffEntry2 = { id: login, role };
-          if (role === 'teacher') { staffEntry2.subjId = Number(newUser.subjId || 1); staffEntry2.classIds = checkedClasses; }
+          if (role === 'teacher') { staffEntry2.subjId = Number(newUser.subjId || 1); staffEntry2.classIds = classIdsMap(checkedClasses); }
           const auditPatch2 = buildAuditPatch('المستخدمون', 'إضافة ' + ROLE_TITLES[role], '—', name + ' (' + login + ')');
           state.msg = 'تم إنشاء الحساب (' + name + ') بربط هوية جديدة في Firebase Auth';
           queuePatchWrite({
@@ -3797,7 +3803,7 @@ async function handleResetUserPassword(uid) {
     const staffEntry = { id: u.login, role: u.role };
     if (u.role === 'teacher') {
       staffEntry.subjId = Number(u.subjId || 1);
-      staffEntry.classIds = Array.isArray(u.classIds) ? u.classIds : [];
+      staffEntry.classIds = classIdsMap(u.classIds);
     }
     const patch = {
       [`users/${u.id}/authUid`]: created.uid,
