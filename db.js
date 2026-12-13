@@ -1236,8 +1236,20 @@ async function parentCloudLogin(seat, code) {
     await cloudPut(`parents/${encodeURIComponent(idx.pkey)}/codeHash`, codeHash);
     await cloudPut(`parents/${encodeURIComponent(idx.pkey)}/code`, null);
   }
+  // حد محاولات على السيرفر: العدّاد تصاعدي والقواعد بترفض بعد ٥ محاولات
+  const seatKey = encodeURIComponent(seat);
+  const guard = await cloudGet(`pguard/${seatKey}.json`);
+  const nowMs = Date.now();
+  const prevN = (guard && guard.until && nowMs < Number(guard.until)) ? Number(guard.n || 0) : 0;
+  const nextN = prevN + 1;
+  if (nextN > 5) return { ok: false, reason: 'locked', retryAfterMs: Math.max(0, Number(guard.until || 0) - nowMs) };
+  const guardWrite = await cloudPut(`pguard/${seatKey}.json`, { n: nextN, until: nowMs + 15 * 60 * 1000 });
+  if (!guardWrite.ok) {
+    // لو القواعد لسه ما نُشرتش، منمنعش الدخول — الحد يتفعّل بعد نشر قواعد pguard
+    try { console.warn('RASD_PGUARD_UNAVAILABLE', guardWrite.status); } catch (e) {}
+  }
   const write = await cloudPut(`parentIndex/${encodeURIComponent(AUTH_SESSION.uid)}.json`, {
-    pid: Number(idx.pid), pkey: String(idx.pkey), sid: Number(idx.sid), codeHash
+    pid: Number(idx.pid), pkey: String(idx.pkey), sid: Number(idx.sid), seat: String(seat), codeHash
   });
   if (!write.ok) return { ok: false, reason: 'bad_code' };
   return { ok: true, sid: Number(idx.sid), pid: Number(idx.pid), pkey: String(idx.pkey) };
@@ -1382,7 +1394,7 @@ async function fetchAndMergeCloudConflict() {
       (localArr || []).forEach(localItem => {
         const k = keyFn(localItem);
         const cloudItem = map.get(k);
-        if (!cloudItem || (localItem.updatedAt || 0) >= (cloudItem.updatedAt || 0)) {
+        if (!cloudItem || (localItem.updatedAt || 0) > (cloudItem.updatedAt || 0)) {
           map.set(k, localItem);
         }
       });
