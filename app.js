@@ -1960,6 +1960,7 @@ function renderTeacherGrades() {
         ${closeRec
           ? (isProtectedAdmin(U) ? `<button class="btn btn-secondary" onclick="handleReopenGradeCell()">🔓 إعادة الفتح للتعديل</button>` : `<span class="badge badge-green">🔒 مغلق بعد الانتهاء</span>`)
           : `<button class="btn btn-primary" onclick="handleCloseGradeCell()">✓ تم الانتهاء من الرصد</button>`}
+        ${isProtectedAdmin(U) && !closeRec && Object.keys(DB.gradeClose || {}).length ? `<span class="helper-text">🔒 خانات منتهية أخرى: ${toAr(Object.keys(DB.gradeClose || {}).length)} — قائمة إعادة الفتح بالأسفل</span>` : ''}
       </div>
     </div>
     <div class="ok-msg">${escapeHtml(state.msg || '')}</div>
