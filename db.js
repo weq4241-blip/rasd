@@ -1148,8 +1148,9 @@ function groupPatchByRecord(patch) {
 
 // ---------- مسار ولي الأمر تحت قواعد الأمان ----------
 function cloudUrl(path) {
-  const sep = path.includes('?') ? '&' : '?';
-  return `${FIREBASE_BASE_URL}/${path}${sep}${(getAuthQuery() || '?').replace(/^\?/, '')}`;
+  const withJson = /\.json(\?|$)/.test(path) ? path : (path.includes('?') ? path.replace('?', '.json?') : path + '.json');
+  const sep = withJson.includes('?') ? '&' : '?';
+  return `${FIREBASE_BASE_URL}/${withJson}${sep}${(getAuthQuery() || '?').replace(/^\?/, '')}`;
 }
 
 async function cloudGet(path) {
