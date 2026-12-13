@@ -3692,7 +3692,33 @@ async function handleCreateStaffUser() {
       queuePatchWrite({ [`users/${userId}`]: newUser, [`staffIndex/${authUid}`]: staffEntry, ...auditPatch }, true);
     } catch (authErr) {
       if (authErr.message === 'EMAIL_EXISTS') {
-        state.msg = '!البريد/اسم الدخول موجود مسبقاً في Firebase Auth. تم حفظ السجل بحالة معلقة ويمكنك ربطه أو حذف السجل.';
+        // اسم الدخول موجود في Auth (حساب قديم محذوف أو معلق) — نُنشئ هوية نسخة ونربطها
+        let linked = null;
+        for (let rev = 1; rev <= 3 && !linked; rev++) {
+          const altEmail = `${login.toLowerCase()}.r${rev}@${STAFF_EMAIL_DOMAIN}`;
+          try {
+            const altUid = await firebaseCreateStaffAuthAccount(altEmail, pw);
+            linked = { uid: altUid, email: altEmail, rev };
+          } catch (e2) { if (e2.message !== 'EMAIL_EXISTS') throw e2; }
+        }
+        if (linked) {
+          newUser.authUid = linked.uid;
+          newUser.authEmail = linked.email;
+          newUser.authRev = linked.rev;
+          delete newUser.pendingAuth;
+          const staffEntry2 = { id: login, role };
+          if (role === 'teacher') { staffEntry2.subjId = Number(newUser.subjId || 1); staffEntry2.classIds = checkedClasses; }
+          const auditPatch2 = buildAuditPatch('المستخدمون', 'إضافة ' + ROLE_TITLES[role], '—', name + ' (' + login + ')');
+          state.msg = 'تم إنشاء الحساب (' + name + ') بربط هوية جديدة في Firebase Auth';
+          queuePatchWrite({
+            [`users/${userId}`]: newUser,
+            [`loginAuth/${staffLoginKey(login)}`]: linked.email,
+            [`staffIndex/${linked.uid}`]: staffEntry2,
+            ...auditPatch2
+          }, true);
+        } else {
+          state.msg = '!البريد/اسم الدخول موجود مسبقاً في Firebase Auth. تم حفظ السجل بحالة معلقة ويمكنك ربطه أو حذف السجل.';
+        }
       } else {
         // التراجع عن السجل المحجوز عند فشل إنشاء الحساب
         DB.users = DB.users.filter(u => u.id !== userId);
