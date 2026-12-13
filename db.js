@@ -1200,11 +1200,22 @@ async function loadParentData(pi) {
     const v = await cloudGet(`${c}.json`);
     if (v != null) common[c] = v;
   }));
-  const q = (col, field) => `${col}.json?orderBy=${encodeURIComponent('"' + field + '"')}&equalTo=${sid}`;
+  // لو القاعدة بدون فهارس (قواعد مفتوحة) الاستعلام بيرجع null، فنقرأ المجموعة ونفلتر محليًا
+  const q = async (col, field) => {
+    const byQuery = await cloudGet(`${col}.json?orderBy=${encodeURIComponent('"' + field + '"')}&equalTo=${sid}`);
+    if (byQuery) return byQuery;
+    const all = await cloudGet(`${col}.json`);
+    if (!all || typeof all !== 'object') return null;
+    const filtered = {};
+    for (const [k, v] of Object.entries(all)) {
+      if (v && String(v[field]) === String(sid)) filtered[k] = v;
+    }
+    return filtered;
+  };
   const [students, enr, ps, rec, ass, periodRec, parentRec, exc] = await Promise.all([
-    cloudGet(q('students', 'id')), cloudGet(q('enr', 'sid')), cloudGet(q('ps', 'sid')),
-    cloudGet(q('rec', 'sid')), cloudGet(q('ass', 'sid')), cloudGet(q('periodRec', 'sid')),
-    cloudGet(`parents/${encodeURIComponent(pi.pkey)}.json`), cloudGet(q('excuseReqs', 'sid'))
+    q('students', 'id'), q('enr', 'sid'), q('ps', 'sid'),
+    q('rec', 'sid'), q('ass', 'sid'), q('periodRec', 'sid'),
+    cloudGet(`parents/${encodeURIComponent(pi.pkey)}.json`), q('excuseReqs', 'sid')
   ]);
   const merged = { ...common };
   if (students) merged.students = students;
