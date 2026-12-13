@@ -541,8 +541,15 @@ function updateSaveBanner() {
       const reasonSuffix = lastSaveErrorReason ? ` (${lastSaveErrorReason})` : '';
       textEl.textContent = `⚠️ لم يُحفظ (${toAr(pendingPatchQueue.length)} تعديل معلق)${reasonSuffix} — جارٍ إعادة المحاولة...`;
     }
+  } else if (getDroppedOpsCount() > 0) {
+    banner.style.display = 'flex';
+    textEl.textContent = `⚠️ ${toAr(getDroppedOpsCount())} تعديل لم يُحفظ (مرفوض من قواعد الأمان) — اضغط «إعادة إرسال» لاستعادته`;
+    const rbtn = document.getElementById('save-retry-btn');
+    if (rbtn) { rbtn.textContent = 'إعادة إرسال'; rbtn.setAttribute('onclick', 'recoverDroppedOps()'); }
   } else {
     banner.style.display = 'none';
+    const rbtn2 = document.getElementById('save-retry-btn');
+    if (rbtn2) { rbtn2.textContent = 'إعادة المحاولة الآن'; rbtn2.setAttribute('onclick', 'retryQueuedWrites()'); }
   }
 }
 
@@ -551,6 +558,55 @@ function setSyncStatus(state, text) {
   if (!el) return;
   el.className = 'sync-badge ' + state;
   el.textContent = text;
+}
+
+// عمليات رُفضت من القواعد وأُسقطت من الطابور — يجب أن تظل ظاهرة للمستخدم
+function getDroppedOps() {
+  try {
+    const arr = JSON.parse(localStorage.getItem('RASD_DROPPED_OPS') || '[]');
+    const cutoff = Date.now() - 7 * 24 * 3600 * 1000;
+    return arr.filter(x => x && x.ts > cutoff);
+  } catch (e) { return []; }
+}
+function getDroppedOpsCount() { return getDroppedOps().length; }
+function clearDroppedOpsNotice() {
+  try { localStorage.removeItem('RASD_DROPPED_OPS'); } catch (e) {}
+  lastSaveErrorReason = '';
+  updateConnectionAndQueueUI();
+  if (typeof renderApp === 'function') renderApp();
+}
+// إعادة إرسال العمليات المرفوضة بعد إصلاح سبب الرفض (مع إضافة cls لسجلات الدرجات)
+async function recoverDroppedOps() {
+  let arr = [];
+  try { arr = JSON.parse(localStorage.getItem('RASD_DROPPED_OPS') || '[]'); } catch (e) { arr = []; }
+  if (!arr.length) { clearDroppedOpsNotice(); return; }
+  let requeued = 0;
+  arr.forEach(d => {
+    const patch = d && d.entry;
+    if (!patch || typeof patch !== 'object') return;
+    const fixed = {};
+    Object.keys(patch).forEach(k => {
+      let v = patch[k];
+      if (k.indexOf('ass/') === 0 && v && typeof v === 'object') {
+        const en = (typeof DB !== 'undefined' && Array.isArray(DB.enr)) ? DB.enr.find(e => e.sid == v.sid) : null;
+        const cls = String(v.cls || (en ? en.cid : ''));
+        if (!cls || cls === 'undefined' || cls === 'null') return;
+        v = Object.assign({}, v, { cls: cls });
+      }
+      fixed[k] = v;
+    });
+    if (Object.keys(fixed).length) { queuePatchWrite(fixed, false); requeued++; }
+  });
+  try { localStorage.removeItem('RASD_DROPPED_OPS'); } catch (e) {}
+  lastSaveErrorReason = '';
+  if (requeued) {
+    setSyncStatus('sync-loading', '⏳ إعادة إرسال ' + toAr(requeued) + ' تعديل مرفوض...');
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(flushPatchQueue, 400);
+  } else {
+    updateConnectionAndQueueUI();
+  }
+  if (typeof renderApp === 'function') renderApp();
 }
 
 // حفظ البيانات الوصفية الخفيفة فقط في localStorage بدون أي سجلات أو كلمات مرور
@@ -769,6 +825,8 @@ function updateConnectionAndQueueUI() {
     setSyncStatus('sync-conflict', `⚠️ ${toAr(conflictsCount)} تعارض يحتاج مراجعتك`);
   } else if (pendingCount > 0) {
     setSyncStatus('sync-loading', `⏳ ${toAr(pendingCount)} تعديل في انتظار المزامنة`);
+  } else if (getDroppedOpsCount() > 0) {
+    setSyncStatus('sync-conflict', `⚠️ ${toAr(getDroppedOpsCount())} تعديل لم يُحفظ (مرفوض من القواعد)`);
   } else if (loadedCloudRev > 0) {
     setSyncStatus('sync-ok', '🟢 متصل ومتزامن');
   }
@@ -1153,7 +1211,7 @@ async function flushPatchQueue() {
       setSyncStatus('sync-offline', '📴 تعذر الاتصال — ستُرسل التعديلات عند رجوع الشبكة');
     } else if (rulesRejected) {
       lastSaveErrorReason = 'مرفوض من قواعد الأمان';
-      setSyncStatus('sync-ok', '🟢 متصل — ' + rulesRejected + ' تعديل مرفوض من القواعد');
+      setSyncStatus('sync-conflict', '⚠️ ' + rulesRejected + ' تعديل مرفوض ولم يُحفظ');
     } else {
       lastSaveErrorReason = '';
       setSyncStatus('sync-ok', '🟢 متصل بالسحابة');
