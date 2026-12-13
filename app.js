@@ -1960,6 +1960,7 @@ function renderTeacherGrades() {
         ${closeRec
           ? (isProtectedAdmin(U) ? `<button class="btn btn-secondary" onclick="handleReopenGradeCell()">🔓 إعادة الفتح للتعديل</button>` : `<span class="badge badge-green">🔒 مغلق بعد الانتهاء</span>`)
           : `<button class="btn btn-primary" onclick="handleCloseGradeCell()">✓ تم الانتهاء من الرصد</button>`}
+        ${isProtectedAdmin(U) ? `<button class="btn btn-secondary" onclick="handleOpenAllComponentsForClass()">🔓 فتح كل مكوّنات هذا الفصل</button>` : ''}
         ${isProtectedAdmin(U) && !closeRec && Object.keys(DB.gradeClose || {}).length ? `<span class="helper-text">🔒 خانات منتهية أخرى: ${toAr(Object.keys(DB.gradeClose || {}).length)} — قائمة إعادة الفتح بالأسفل</span>` : ''}
       </div>
     </div>
@@ -3356,6 +3357,27 @@ function handleBulkReopenAttendance() {
     renderApp();
   } catch (err) { state.msg = '!' + err.message; renderApp(); }
 }
+// فتح كل مكوّنات الدرجات لفصل واحد مرة واحدة (أعلى مسؤول النظام)
+function handleOpenAllComponentsForClass() {
+  try {
+    if (!isProtectedAdmin(U)) { state.msg = '!فتح مكوّنات الفصل مقصور على أعلى مسؤول النظام'; renderApp(); return; }
+    assertCanWrite('admin_manage');
+    const cid = state.cid;
+    const keys = Object.keys(DB.gradeClose || {}).filter(k => String(k).split('_')[0] === String(cid));
+    if (!keys.length) { state.msg = '!لا توجد مكوّنات منتهية لهذا الفصل لفتحها'; renderApp(); return; }
+    const compNames = [];
+    keys.forEach(k => { const tid = String(k).split('_')[2]; const t = (DB.types || []).find(x => String(x.id) === tid); const nm = t ? t.name : tid; if (!compNames.includes(nm)) compNames.push(nm); });
+    const clsName = toAr((getCls(cid) || {}).name || '');
+    if (!confirm('فتح رصد كل مكوّنات الدرجات لفصل ' + clsName + '؟\nالمكوّنات: ' + compNames.join('، ') + '\nعدد الخانات: ' + toAr(keys.length))) return;
+    const patch = {};
+    keys.forEach(k => { patch[`gradeClose/${k}`] = null; delete DB.gradeClose[k]; });
+    const auditPatch = buildAuditPatch('الدرجات', 'فتح رصد كل مكوّنات فصل ' + clsName + ' (' + compNames.join('، ') + ')', toAr(keys.length) + ' خانة منتهية', 'أُعيد الفتح');
+    queuePatchWrite({ ...patch, ...auditPatch }, true);
+    state.msg = '✓ تم فتح كل مكوّنات فصل ' + clsName + ' (' + toAr(keys.length) + ' خانة)';
+    renderApp();
+  } catch (err) { state.msg = '!' + err.message; renderApp(); }
+}
+
 function handleBulkReopenGrades() {
   try {
     if (!isProtectedAdmin(U)) { state.msg = '!فتح رصد الدرجات للجميع مقصور على أعلى مسؤول النظام'; renderApp(); return; }
