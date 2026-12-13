@@ -1018,6 +1018,14 @@ function stripProtectedAdminChanges(patchObj) {
     if (isProtectedAdmin(target)) violated = true;
   });
 
+  // استثناء ضيق: أعلى مسؤول النظام يستطيع مسح علم «تغيير كلمة المرور» على سجله هو فقط
+  if (violated) {
+    const onlyKeys = Object.keys(cleaned);
+    const isSelfFlagClear = onlyKeys.length === 1 &&
+      onlyKeys[0] === `users/${snap.id}/mustChangePw` && cleaned[onlyKeys[0]] === false;
+    if (isSelfFlagClear) return cleaned;
+  }
+
   if (!violated) return cleaned;
 
   delete cleaned.users;
