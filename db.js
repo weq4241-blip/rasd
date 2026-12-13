@@ -936,6 +936,7 @@ function normalizeCloudDB(raw) {
     ackBy: n.ackBy ? Object.values(n.ackBy) : []
   }));
   normalized.archives = Object.values(raw.archives || {}).filter(Boolean);
+  normalized.gradeClose = raw.gradeClose || {};
   normalized.auditArchives = Object.values(raw.auditArchives || {}).filter(Boolean);
   normalized.ass = Object.values(raw.ass || {}).filter(Boolean);
   normalized.audit = Object.values(raw.audit || {}).filter(Boolean);
@@ -1580,7 +1581,7 @@ async function loadOfflineFallback() {
 
 // قراءة القاعدة مجموعةً مجموعة (قواعد الأمان تمنع قراءة الجذر كله)
 const CLOUD_COLLECTIONS = ['students', 'enr', 'parents', 'ps', 'rec', 'ass', 'classes', 'subj', 'types', 'wts',
-  'grades', 'days', 'set', 'rules', 'tpl', 'issued', 'closed', 'audit', 'auditArchives', 'archives',
+  'grades', 'days', 'set', 'rules', 'tpl', 'issued', 'closed', 'gradeClose', 'audit', 'auditArchives', 'archives',
   'notices', 'excuseReqs', 'users', 'seq', 'rev', 'staffIndex', 'parentIndex', 'enrBySid', 'seatIndex'];
 
 async function fetchCloudCollections() {
