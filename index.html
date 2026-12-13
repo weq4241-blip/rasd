@@ -13,7 +13,13 @@
 </head>
 <body>
 
-  <!-- 1. شاشة الدخول: باب واحد وطريقان -->
+  <!-- شريط تنبيه دائم عند تعذر الحفظ في السحابة أو وجود تعارض نسخ -->
+  <div id="save-alert-banner" class="save-banner no-print" style="display: none;">
+    <span id="save-alert-text">⚠️ لم يُحفظ — جارٍ إعادة المحاولة...</span>
+    <button type="button" id="save-retry-btn" class="btn btn-sm btn-secondary" onclick="retryQueuedWrites()">إعادة المحاولة الآن</button>
+  </div>
+
+  <!-- 1. شاشة الدخول: خالية تماماً من أي بيانات تجريبية أو تعبئة تلقائية -->
   <div id="login-screen" class="login-wrapper">
     <div class="login-container">
       <div class="login-brand">
@@ -30,7 +36,7 @@
             • تعدد المواد وشيت الكنترول المجمع وشهادات التقدير الفورية.<br>
             • كشف ذكي للتدخل المبكر والطلاب المعرضين للتعثر.<br>
             • بوابة ولي أمر تفاعلية لمتابعة الأبناء وإرسال الأعذار.<br>
-            • يعمل كتطبيق موبايل (PWA) بمزامنة سحابية لحظية.
+            • يعمل كتطبيق موبايل (PWA) بمزامنة سحابية محمية.
           </p>
           <button id="pwa-install-btn" class="btn btn-primary" style="display:none; margin-top:16px; width:100%;" onclick="installPWAApp()">
             📲 تثبيت تطبيق «رصد» على جهازك
@@ -48,40 +54,42 @@
           <div class="login-tab" id="tab-parent" onclick="switchLoginTab('parent')">دخول ولي الأمر</div>
         </div>
 
-        <!-- طريق الموظف -->
-        <form id="staff-login-form" onsubmit="handleStaffLogin(event)">
+        <!-- طريق الموظف: بدون قيم افتراضية أو أزرار دخول سريع -->
+        <form id="staff-login-form" onsubmit="handleStaffLogin(event)" autocomplete="off">
           <div class="form-group">
-            <label>اسم الدخول <span class="required-star">*</span></label>
-            <input type="text" id="staff-username" class="form-control" autocomplete="username" placeholder="مثال: mona.abdulrahman" required>
-            <div class="helper-text">من ٤ إلى ٣٠ حرفاً بدون مسافات</div>
+            <label for="staff-username">اسم الدخول أو البريد الإلكتروني <span class="required-star">*</span></label>
+            <input type="text" id="staff-username" class="form-control" placeholder="أدخل اسم الدخول" required>
+            <div class="helper-text">من ٤ إلى ٥٠ حرفاً بدون مسافات</div>
           </div>
 
           <div class="form-group">
-            <label>كلمة المرور <span class="required-star">*</span></label>
-            <input type="password" id="staff-password" class="form-control" autocomplete="current-password" placeholder="••••••••" required>
+            <label for="staff-password">كلمة المرور <span class="required-star">*</span></label>
+            <input type="password" id="staff-password" class="form-control" placeholder="أدخل كلمة المرور" required>
             <div class="error-msg" id="staff-login-error"></div>
           </div>
 
-          <button type="submit" class="btn btn-primary" style="width: 100%;">دخول إلى النظام</button>
-          <!-- أُزيلت أزرار الدخول السريع: كانت تعرض حسابات تجريبية بكلمات مرور جاهزة -->
+          <button type="submit" id="staff-login-btn" class="btn btn-primary" style="width: 100%;">دخول إلى النظام</button>
+
+          <div style="margin-top: 14px; text-align: center;">
+            <button type="button" class="btn-link" onclick="handleForgotPassword()">نسيت كلمة المرور؟</button>
+          </div>
         </form>
 
-        <!-- طريق ولي الأمر -->
-        <form id="parent-login-form" style="display: none;" onsubmit="handleParentLogin(event)">
+        <!-- طريق ولي الأمر: بدون قيم افتراضية ورسالة خطأ موحدة وحماية من التخمين -->
+        <form id="parent-login-form" style="display: none;" onsubmit="handleParentLogin(event)" autocomplete="off">
           <div class="form-group">
-            <label>رقم جلوس الطالب <span class="required-star">*</span></label>
-            <input type="text" id="parent-seat" class="form-control" inputmode="numeric" maxlength="4" placeholder="مثال: 1023" autocomplete="off" required>
-            <div class="helper-text">مكوّن من ٤ أرقام</div>
+            <label for="parent-seat">رقم جلوس الطالب <span class="required-star">*</span></label>
+            <input type="text" id="parent-seat" class="form-control" inputmode="numeric" maxlength="4" placeholder="أدخل رقم الجلوس (٤ أرقام)" required>
           </div>
 
           <div class="form-group">
-            <label>كود الدخول <span class="required-star">*</span></label>
-            <input type="text" id="parent-code" class="form-control" inputmode="numeric" maxlength="6" placeholder="مثال: 472910" autocomplete="off" required>
-            <div class="helper-text">الكود المكون من ٦ أرقام الصادر من المدرسة</div>
+            <label for="parent-code">كود الدخول <span class="required-star">*</span></label>
+            <input type="password" id="parent-code" class="form-control" inputmode="numeric" maxlength="6" placeholder="أدخل الكود المكون من ٦ أرقام" required>
+            <div class="helper-text">الكود السري الصادر من إدارة المدرسة</div>
             <div class="error-msg" id="parent-login-error"></div>
           </div>
 
-          <button type="submit" class="btn btn-primary" style="width: 100%;">عرض بيانات ابني</button>
+          <button type="submit" id="parent-login-btn" class="btn btn-primary" style="width: 100%;">عرض بيانات ابني</button>
         </form>
       </div>
     </div>
@@ -89,8 +97,11 @@
 
   <!-- 2. واجهة النظام الرئيسية بعد الدخول -->
   <div id="app-shell" class="app-layout" style="display: none;">
-    <aside class="sidebar no-print">
-      <div class="sidebar-header">
+    <!-- طبقة التعتيم للقائمة الجانبية على الشاشات الصغيرة -->
+    <div id="sidebar-backdrop" class="sidebar-backdrop no-print" onclick="toggleMobileSidebar(false)"></div>
+
+    <aside id="app-sidebar" class="sidebar no-print">
+      <div class="sidebar-header" style="display:flex; justify-content:space-between; align-items:center;">
         <div style="display:flex; align-items:center; gap:10px;">
           <span class="logo-icon-sm">ر</span>
           <div>
@@ -98,6 +109,7 @@
             <div style="font-size: 13px; color: #cfe0e6;" id="sidebar-school-title">إدارة الغياب والدرجات</div>
           </div>
         </div>
+        <button type="button" class="mobile-close-btn" aria-label="إغلاق القائمة" onclick="toggleMobileSidebar(false)">✕</button>
       </div>
 
       <nav class="sidebar-nav" id="sidebar-menu"></nav>
@@ -109,27 +121,25 @@
 
     <main class="main-content">
       <header class="topbar no-print">
-        <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
-          <button id="sidebar-toggle" class="btn btn-secondary btn-sm no-print" onclick="toggleSidebar()" aria-label="القائمة الجانبية">☰</button>
-          <div class="header-menu-wrap no-print">
-            <button id="hdr-menu-btn" class="btn btn-secondary btn-sm" onclick="toggleHeaderMenu(event)" aria-haspopup="true" aria-expanded="false" aria-controls="hdr-menu">🗂️ القائمة</button>
-            <div id="hdr-menu" class="hdr-dropdown" role="menu" style="display:none;"></div>
-          </div>
+        <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+          <button type="button" class="hamburger-btn" aria-label="فتح القائمة الجانبية" aria-expanded="false" id="hamburger-btn" onclick="toggleMobileSidebar()">☰</button>
           <div id="breadcrumb" style="font-weight: 700; color: var(--teal-dark); font-size: 17px;">رصد › الرئيسية</div>
           <span id="cloud-sync-badge" class="sync-badge sync-loading">⏳ جارٍ الاتصال بالسحابة...</span>
         </div>
 
-        <div style="display: flex; align-items: center; gap: 12px;">
-          <button class="btn btn-secondary btn-sm no-print" onclick="handleChangeOwnPassword()">🔑 كلمة المرور</button>
-          <div style="text-align: left;">
-            <div id="current-user-name" style="font-weight: 700; font-size: 16px; color: var(--navy);"></div>
-            <div id="current-user-role" style="font-size: 13px; color: var(--text-muted);"></div>
-          </div>
+        <!-- قائمة المستخدم المنسدلة في الترويسة (تدعم اللمس ولوحة المفاتيح) -->
+        <div class="header-dropdown-wrap" id="header-user-dropdown">
+          <button type="button" class="header-user-trigger" aria-haspopup="true" aria-expanded="false" id="header-dropdown-btn" onclick="toggleHeaderDropdown(event)">
+            <div style="text-align: right;">
+              <div id="current-user-name" style="font-weight: 700; font-size: 15px; color: var(--navy);"></div>
+              <div id="current-user-role" style="font-size: 12.5px; color: var(--text-muted);"></div>
+            </div>
+            <span style="font-size:12px; color:var(--teal-dark);">▼</span>
+          </button>
+          <div class="header-dropdown-menu" id="header-dropdown-menu" role="menu"></div>
         </div>
       </header>
 
-      <!-- شريط حالة الحفظ: يظهر عند وجود تغييرات لم تُحفظ بعد -->
-      <div id="sync-banner" class="sync-banner no-print" style="display:none;"></div>
       <div class="page-body" id="main-view"></div>
     </main>
   </div>
