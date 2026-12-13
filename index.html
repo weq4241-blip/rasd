@@ -17,6 +17,7 @@
   <div id="save-alert-banner" class="save-banner no-print" style="display: none;">
     <span id="save-alert-text">⚠️ لم يُحفظ — جارٍ إعادة المحاولة...</span>
     <button type="button" id="save-retry-btn" class="btn btn-sm btn-secondary" onclick="retryQueuedWrites()">إعادة المحاولة الآن</button>
+    <button type="button" id="save-dismiss-btn" class="btn btn-sm btn-secondary" style="display:none;" onclick="dismissDroppedOps()">تجاهل التعديلات القديمة</button>
   </div>
 
   <!-- 1. شاشة الدخول: خالية تماماً من أي بيانات تجريبية أو تعبئة تلقائية -->
