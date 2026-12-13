@@ -601,11 +601,19 @@ function buildAuditPatch(tb, f, o, nw) {
       from: overflow[0].t,
       to: overflow[overflow.length - 1].t
     });
-    const auditMap = {};
-    DB.audit.forEach(a => { auditMap[a.id || a.t] = a; });
+    // لا تُكتب مجموعة التدقيق كاملة أبداً (القواعد تسمح بالإضافة لكل صف فقط)
+    const archiveId = 'arc_' + Date.now();
+    const archiveMeta = {
+      id: archiveId,
+      archivedAt: getToday(),
+      count: overflow.length,
+      from: overflow[0] ? overflow[0].t : null,
+      to: overflow[overflow.length - 1] ? overflow[overflow.length - 1].t : null
+    };
+    DB.auditArchives.push(archiveMeta);
     return {
-      audit: auditMap,
-      auditArchives: DB.auditArchives
+      [`auditArchives/${archiveId}`]: archiveMeta,
+      [`audit/${entryId}`]: entry
     };
   }
   return { [`audit/${entryId}`]: entry };
