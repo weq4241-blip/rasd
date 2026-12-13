@@ -3,8 +3,8 @@
 // الرابط السحابي: https://rased-school-default-rtdb.europe-west1.firebasedatabase.app
 // =========================================================================
 
-const FIREBASE_DB_URL = "https://rased-school-default-rtdb.europe-west1.firebasedatabase.app/rasd_v1.json";
-const LOCAL_CACHE_KEY = "RASD_CLOUD_CACHE_V1";
+const FIREBASE_DB_URL = "https://rased-school-default-rtdb.europe-west1.firebasedatabase.app/rasd_v2.json";
+const LOCAL_CACHE_KEY = "RASD_CLOUD_CACHE_V2";
 
 const AR_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
 const toAr = x => x === null || x === undefined ? '' : String(x).replace(/\d/g, d => AR_DIGITS[d]);
@@ -25,19 +25,23 @@ const formatDateAr = s => {
   return DAYS_AR[d.getDay()] + ' ' + toAr(d.getDate()) + ' ' + MONTHS_AR[d.getMonth()] + ' ' + toAr(d.getFullYear());
 };
 
-// توليد قاعدة بيانات واقعية لمدرسة النور الإعدادية (60 طالباً + 180 يوماً)
+// توليد قاعدة بيانات تجريبية غنية (مدرسة النور الإعدادية - 60 طالباً)
 function generateSeedDatabase() {
   let r = 11;
   const rand = () => (r = r * 16807 % 2147483647) / 2147483647;
 
   const db = {
     users: [
-      { id: 1, login: 'mona.abdulrahman', pw: '12345678', role: 'teacher', name: 'أ. منى عبد الرحمن' },
-      { id: 2, login: 'wakeel.ahmed', pw: '12345678', role: 'agent', name: 'أ. أحمد الوكيل' },
-      { id: 3, login: 'sami.abdelhakim', pw: '12345678', role: 'manager', name: 'أ. سامي عبد الحكيم' },
-      { id: 4, login: 'hala.fathy', pw: '12345678', role: 'admin', name: 'م. هالة فتحي' }
+      { id: 1, login: 'mona.abdulrahman', pw: '12345678', role: 'teacher', name: 'أ. منى عبد الرحمن', active: true, subjId: 1, classIds: [1, 2, 3, 4] },
+      { id: 2, login: 'wakeel.ahmed', pw: '12345678', role: 'agent', name: 'أ. أحمد الوكيل', active: true },
+      { id: 3, login: 'sami.abdelhakim', pw: '12345678', role: 'manager', name: 'أ. سامي عبد الحكيم', active: true },
+      { id: 4, login: 'hala.fathy', pw: '12345678', role: 'admin', name: 'م. هالة فتحي', active: true }
     ],
-    subj: [{ id: 1, name: 'رياضيات' }],
+    subj: [
+      { id: 1, name: 'رياضيات' },
+      { id: 2, name: 'اللغة العربية' },
+      { id: 3, name: 'العلوم' }
+    ],
     classes: [],
     students: [],
     enr: [],
@@ -73,7 +77,7 @@ function generateSeedDatabase() {
       { min: 0, n: 'ضعيف' }
     ],
     rules: { abs: 2, late: 1 },
-    set: { excExcl: false, limit: 15, termStart: addDays(TODAY, -59), schoolName: 'مدرسة النور الإعدادية' },
+    set: { excExcl: false, limit: 15, termStart: addDays(TODAY, -59), schoolName: 'مدرسة النور الإعدادية', academicYear: '٢٠٢٦ / ٢٠٢٧' },
     days: [],
     tpl: [
       { id: 1, type: 'g', name: 'نموذج المدرسة الرسمي', ver: 1, weeks: 3, rows: 0, pr: 30, head: 'مدرسة النور الإعدادية — إدارة غياب الطلاب ودرجاتهم «رصد»', foot: 'توقيع المعلم|اعتماد الوكيل|مدير المدرسة' },
@@ -114,7 +118,7 @@ function generateSeedDatabase() {
   db.students.forEach(s => {
     const c = db.enr.find(e => e.sid === s.id).cid;
     db.days.forEach(d => {
-      if (d.date === TODAY && c === 3) return; // فصل 3/2 ينتظر رصد المعلم اليوم
+      if (d.date === TODAY && c === 3) return;
       const p = s.chronic ? 0.2 : 0.04;
       const x = rand();
       let st = x < p ? (rand() < 0.3 ? 'بعذر' : 'غائب') : x < p + 0.03 ? 'متأخر' : null;
@@ -148,6 +152,28 @@ function generateSeedDatabase() {
   return db;
 }
 
+// توليد قاعدة بيانات نظيفة لبدء العمل الفعلي بمدرسة حقيقية (بدون طلاب وهميين)
+function generateCleanSchoolDatabase(schoolName, academicYear) {
+  const db = generateSeedDatabase();
+  db.set.schoolName = schoolName || 'مدرستي';
+  db.set.academicYear = academicYear || '٢٠٢٦ / ٢٠٢٧';
+  db.students = [];
+  db.enr = [];
+  db.parents = [];
+  db.ps = [];
+  db.rec = [];
+  db.ass = [];
+  db.closed = {};
+  db.issued = [];
+  db.tpl.forEach(t => {
+    t.head = db.set.schoolName + ' — ' + (t.type === 'g' ? 'إدارة غياب الطلاب ودرجاتهم «رصد»' : 'سجل رصد الغياب');
+  });
+  db.audit = [
+    { t: Date.now(), u: 'مسؤول النظام', tb: 'تهيئة فعلية', f: 'قاعدة البيانات', o: 'بيانات تجريبية', n: 'بدء تشغيل نظيف لـ ' + db.set.schoolName }
+  ];
+  return db;
+}
+
 let DB = null;
 let syncTimer = null;
 
@@ -158,7 +184,6 @@ function setSyncStatus(state, text) {
   el.textContent = text;
 }
 
-// حفظ محلي فوري + مزامنة سحابية مع Firebase
 function saveDB(immediateCloud = false) {
   if (!DB) return;
   try {
@@ -188,7 +213,6 @@ function saveDB(immediateCloud = false) {
   else syncTimer = setTimeout(pushToCloud, 400);
 }
 
-// تهيئة وتحميل البيانات من Firebase عند فتح التطبيق
 async function initCloudDB() {
   try {
     const localRaw = localStorage.getItem(LOCAL_CACHE_KEY);
@@ -204,9 +228,12 @@ async function initCloudDB() {
     const res = await fetch(FIREBASE_DB_URL);
     if (res.ok) {
       const cloudData = await res.json();
-      if (cloudData && cloudData.students && cloudData.users) {
-        // إصلاح المصفوفات في Firebase إذا تحولت لكائنات
-        cloudData.users = Object.values(cloudData.users || {});
+      if (cloudData && cloudData.users) {
+        cloudData.users = Object.values(cloudData.users || {}).map(u => ({
+          ...u,
+          classIds: u.classIds ? Object.values(u.classIds) : []
+        }));
+        cloudData.subj = Object.values(cloudData.subj || {});
         cloudData.classes = Object.values(cloudData.classes || {});
         cloudData.students = Object.values(cloudData.students || {});
         cloudData.enr = Object.values(cloudData.enr || {});
@@ -226,12 +253,16 @@ async function initCloudDB() {
         localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(DB));
         setSyncStatus('sync-ok', '🟢 متصل بالسحابة');
       } else {
-        // أول مرة: رفع البيانات الأولية للسحابة
         await saveDB(true);
       }
     }
   } catch (err) {
     setSyncStatus('sync-offline', '⚠️ يعمل محلياً (تحقق من الإنترنت)');
+  }
+
+  const schoolEl = document.getElementById('brand-school-name');
+  if (schoolEl && DB.set && DB.set.schoolName) {
+    schoolEl.textContent = DB.set.schoolName;
   }
 }
 

@@ -1,5 +1,4 @@
 :root {
-  /* لوحة الألوان الثمانية المعتمدة في ملف التصميم صفحة 40 */
   --navy: #12283A;         /* كحلي - الرأس والقوائم */
   --teal-dark: #0F5E73;    /* أخضر مزرق - العناوين */
   --turquoise: #1FB5AD;    /* تركواز - التمييز والاختيار والأزرار */
@@ -73,7 +72,6 @@ label, .field-label {
   margin-top: 4px;
 }
 
-/* الأزرار وحالاتها الأربع */
 .btn {
   padding: 8px 18px;
   border: none;
@@ -97,14 +95,14 @@ label, .field-label {
 .btn-secondary:hover:not(:disabled) { background-color: #eef6f8; }
 
 .btn-danger { background-color: var(--red); color: var(--white); }
+.btn-sm { min-height: 36px; padding: 4px 12px; font-size: 14px; }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
-/* الحقول والنماذج */
 .form-group { margin-bottom: 16px; }
 .form-control {
   width: 100%;
   padding: 10px 14px;
-  font-size: 18px;
+  font-size: 17px;
   border: 1.5px solid #9eb3be;
   border-radius: 8px;
   background-color: var(--white);
@@ -119,7 +117,6 @@ label, .field-label {
 
 .required-star { color: var(--red); margin-right: 3px; }
 
-/* شاشة الدخول ذات الطريقين */
 .login-wrapper {
   min-height: 100vh;
   display: flex;
@@ -198,10 +195,9 @@ label, .field-label {
 }
 .login-tab.active { color: var(--teal-dark); border-bottom-color: var(--turquoise); }
 
-/* الهيكل العام للنظام بعد الدخول */
 .app-layout { display: flex; min-height: 100vh; }
 .sidebar {
-  width: 245px;
+  width: 255px;
   background-color: var(--navy);
   color: var(--white);
   display: flex;
@@ -218,7 +214,7 @@ label, .field-label {
   color: rgba(255, 255, 255, 0.88);
   border-radius: 8px;
   margin-bottom: 6px;
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 700;
   cursor: pointer;
   min-height: 48px;
@@ -242,9 +238,8 @@ label, .field-label {
   flex-wrap: wrap;
   gap: 10px;
 }
-.page-body { padding: 24px 26px; max-width: 1360px; width: 100%; }
+.page-body { padding: 24px 26px; max-width: 1380px; width: 100%; }
 
-/* شارة حالة المزامنة السحابية */
 .sync-badge {
   font-size: 13px;
   font-weight: 700;
@@ -255,7 +250,6 @@ label, .field-label {
 .sync-loading { background: #fef5e6; color: var(--amber); }
 .sync-offline { background: #fbeae8; color: var(--red); }
 
-/* الجداول - معايير الرصد والراحة البصرية */
 .table-card {
   background: var(--white);
   border-radius: 10px;
@@ -268,7 +262,7 @@ table.rasd-table { width: 100%; border-collapse: collapse; }
 table.rasd-table th {
   background-color: var(--navy);
   color: var(--white);
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
   padding: 12px 14px;
   text-align: right;
@@ -276,26 +270,19 @@ table.rasd-table th {
 table.rasd-table td {
   padding: 8px 14px;
   border-bottom: 1px solid #e4edf1;
-  font-size: 19px;
-  height: 54px; /* أكبر من 48px للمس السريع */
+  font-size: 18px;
+  height: 52px;
   vertical-align: middle;
 }
 table.rasd-table tr:hover { background-color: #f4f9fb; }
 
-/* تمييز الصفوف التي لم تُلمس بعد (من فكرة كلود الذكية) */
-tr.row-pending td:first-child {
-  border-inline-start: 5px dashed var(--amber);
-}
-tr.row-focused {
-  background-color: #eaf7f6 !important;
-  outline: 2px solid var(--turquoise);
-}
+tr.row-pending td:first-child { border-inline-start: 5px dashed var(--amber); }
+tr.row-focused { background-color: #eaf7f6 !important; outline: 2px solid var(--turquoise); }
 
-/* أزرار حالات الحضور الأربعة بلمسة واحدة */
 .att-group { display: flex; gap: 6px; flex-wrap: wrap; }
 .att-btn {
-  min-width: 76px;
-  min-height: 48px;
+  min-width: 74px;
+  min-height: 46px;
   border-radius: 8px;
   border: 1.5px solid #9eb3be;
   background: var(--white);
@@ -310,7 +297,6 @@ tr.row-focused {
 .att-btn.active-late { background-color: var(--amber); color: var(--navy); border-color: var(--amber); }
 .att-btn.active-excused { background-color: var(--slate-blue); color: var(--white); border-color: var(--slate-blue); }
 
-/* البطاقات والمؤشرات */
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
@@ -347,7 +333,6 @@ tr.row-focused {
 .badge-amber { background: #fef5e6; color: var(--amber); }
 .badge-blue { background: #ebf2f6; color: var(--slate-blue); }
 
-/* أوراق الطباعة الرسمية */
 .print-sheet {
   background: var(--white);
   border: 1.5px solid #9fb3bf;
