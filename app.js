@@ -1878,9 +1878,12 @@ function handleSaveScore(sid, val) {
 
     let auditPatch;
     let targetAss;
+    // الفصل إجباري في السجل: قواعد الأمان تتحقق من انتماء المعلم للفصل عبر الحقل cls
+    const recCls = String((en && en.cid) || state.cid || '');
     if (idx > -1) {
       auditPatch = buildAuditPatch('الدرجات', `${stuName(sid)} (${getSubj(mySubjId).name})`, DB.ass[idx].sc, x);
       DB.ass[idx].id = assKey;
+      DB.ass[idx].cls = recCls || DB.ass[idx].cls;
       DB.ass[idx].sc = x;
       DB.ass[idx].updatedAt = Date.now();
       targetAss = DB.ass[idx];
@@ -1889,6 +1892,7 @@ function handleSaveScore(sid, val) {
       targetAss = {
         id: assKey,
         sid: Number(sid),
+        cls: recCls,
         subjId: mySubjId,
         t: t.id,
         wk,
