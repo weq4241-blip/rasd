@@ -2715,16 +2715,17 @@ function handleApproveWeights() {
       return;
     }
     let auditPatch = {};
+    const addAudit = p => { if (p && typeof p === 'object') auditPatch = Object.assign({}, auditPatch, p); };
     state.w.forEach(x => {
       const o = DB.wts.find(w => w.t == x.t);
       const t = DB.types.find(y => y.id == x.t);
-      if (o.w != x.w) auditPatch = buildAuditPatch('وزن التقييم', t.name, o.w, x.w);
-      if (t.max != x.max) auditPatch = buildAuditPatch('الدرجة العظمى', t.name, t.max, x.max);
+      if (o.w != x.w) addAudit(buildAuditPatch('وزن التقييم', t.name, o.w, x.w));
+      if (t.max != x.max) addAudit(buildAuditPatch('الدرجة العظمى', t.name, t.max, x.max));
       o.w = x.w;
       t.max = x.max;
     });
     state.g.forEach((x, i) => {
-      if (DB.grades[i].min != x.min) auditPatch = buildAuditPatch('جدول التقديرات', x.n, DB.grades[i].min, x.min);
+      if (DB.grades[i].min != x.min) addAudit(buildAuditPatch('جدول التقديرات', x.n, DB.grades[i].min, x.min));
     });
     DB.grades = state.g.map(x => ({ ...x }));
     state.w = null;
@@ -4293,4 +4294,13 @@ window.addEventListener('DOMContentLoaded', async () => {
   updateConnectionAndQueueUI();
 });
 
-
+// الملاحظة ٢٣: صفحة قديمة مفتوحة تنتقل للنسخة الجديدة تلقائيًا عند تحديث عامل الخدمة
+if ('serviceWorker' in navigator) {
+  let __reloadingForUpdate = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (__reloadingForUpdate) return;
+    __reloadingForUpdate = true;
+    if (!hasUnsavedChanges || !hasUnsavedChanges()) window.location.reload();
+  });
+  navigator.serviceWorker.getRegistration().then(reg => { if (reg) reg.update().catch(() => {}); }).catch(() => {});
+}
