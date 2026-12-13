@@ -1285,6 +1285,7 @@ async function loadParentData(pi) {
 function decorateRecordPatch(patch) {
   const out = { ...patch };
   for (const [path, val] of Object.entries(patch || {})) {
+    if (val === null || val === undefined) continue;
     if ((path.startsWith('rec/') || path.startsWith('ass/') || path.startsWith('periodRec/')) && val && typeof val === 'object' && val.sid != null) {
       const cid = classIdForStudent(val.sid);
       if (cid != null) out[`${path}/cls`] = String(cid);
