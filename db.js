@@ -1172,9 +1172,19 @@ async function cloudPut(path, value) {
 async function parentCloudLogin(seat, code) {
   const idx = await cloudGet(`seatIndex/${encodeURIComponent(seat)}.json`);
   if (!idx || idx.sid == null || idx.pid == null || !idx.pkey) return { ok: false, reason: 'not_found' };
-  const salt = await cloudGet(`parents/${encodeURIComponent(idx.pkey)}/salt.json`);
-  if (!salt) return { ok: false, reason: 'not_found' };
-  const codeHash = await hashSecretWithSalt(code, salt);
+  let salt = await cloudGet(`parents/${encodeURIComponent(idx.pkey)}/salt.json`);
+  let codeHash = null;
+  if (salt) {
+    codeHash = await hashSecretWithSalt(code, salt);
+  } else {
+    const legacy = await cloudGet(`parents/${encodeURIComponent(idx.pkey)}/code.json`);
+    if (!legacy || String(legacy) !== String(code)) return { ok: false, reason: 'bad_code' };
+    salt = generateSalt();
+    codeHash = await hashSecretWithSalt(code, salt);
+    await cloudPut(`parents/${encodeURIComponent(idx.pkey)}/salt`, salt);
+    await cloudPut(`parents/${encodeURIComponent(idx.pkey)}/codeHash`, codeHash);
+    await cloudPut(`parents/${encodeURIComponent(idx.pkey)}/code`, null);
+  }
   const write = await cloudPut(`parentIndex/${encodeURIComponent(AUTH_SESSION.uid)}.json`, {
     pid: Number(idx.pid), pkey: String(idx.pkey), sid: Number(idx.sid), codeHash
   });
@@ -1268,6 +1278,25 @@ async function refreshSeatIndex(force) {
   }
   DB.seatIndex = { ...current, ...expected };
   return { written: count };
+}
+
+
+// ترحيل أكواد أولياء الأمور النصية إلى salt+codeHash (يشغلها الأدمن مرة واحدة)
+async function migratePlaintextParentCodes() {
+  const parents = DB && DB.parents || [];
+  let migrated = 0, failed = 0;
+  for (const p of parents) {
+    if (p.codeHash || !p.code) continue;
+    const resolved = resolveCloudKey(`parents/${p.id}`);
+    const pkey = resolved.split('/')[1] || String(p.id);
+    const salt = generateSalt();
+    const codeHash = await hashSecretWithSalt(String(p.code), salt);
+    const r1 = await cloudPut(`parents/${pkey}/salt`, salt);
+    const r2 = await cloudPut(`parents/${pkey}/codeHash`, codeHash);
+    const r3 = await cloudPut(`parents/${pkey}/code`, null);
+    if (r1.ok && r2.ok && r3.ok) { migrated++; p.salt = salt; p.codeHash = codeHash; delete p.code; } else { failed++; }
+  }
+  return { migrated, failed, total: parents.length };
 }
 
 function retryQueuedWrites() {
