@@ -219,7 +219,7 @@ let RETRY_AT = 0;
 let LAST_ERROR = '';
 
 const COLLECTIONS = ['users', 'subj', 'classes', 'students', 'enr', 'parents', 'ps', 'rec', 'periodRec',
-  'excuseReqs', 'notices', 'archives', 'ass', 'audit', 'issued', 'types', 'wts', 'grades', 'days', 'tpl'];
+  'excuseReqs', 'notices', 'archives', 'ass', 'audit', 'auditArchive', 'issued', 'types', 'wts', 'grades', 'days', 'tpl'];
 const OBJECT_NODES = ['closed', 'set', 'rules'];
 const META_FIELDS = ['set', 'subj', 'classes', 'types', 'wts', 'grades', 'rules', 'days', 'tpl'];
 
@@ -310,6 +310,7 @@ async function initCloudDB() {
     DB_READ_ONLY = false;
     cacheMetadata();
     setSyncStatus('ok', '🟢 متصل بالسحابة');
+    if (pendingCount() > 0) commitPending(); // تغييرات بقيت من جلسة سابقة
     consumeSeatFromHash();
     if (typeof onDatabaseReady === 'function') onDatabaseReady();
   } catch (err) {
