@@ -467,3 +467,20 @@ tr.row-focused { background-color: #eaf7f6 !important; outline: 2px solid var(--
   .sidebar { width: 100%; }
   .qr-cards-grid { grid-template-columns: 1fr; }
 }
+
+
+/* شريط حالة الحفظ (إضافة التحصين): يظهر عند وجود تغييرات لم تُحفظ بعد */
+.sync-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-radius: 10px;
+  margin: 0 0 14px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.sync-banner.pending { background: #fef5e6; color: #8a5a00; border: 1px solid var(--amber); }
+.sync-banner.conflict { background: #fbeae8; color: var(--red); border: 1px solid var(--red); }
