@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>نظام «رصد» السحابي — إدارة غياب الطلاب ودرجاتهم</title>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- 1. شاشة الدخول: باب واحد وطريقان -->
+  <div id="login-screen" class="login-wrapper">
+    <div class="login-container">
+      <div class="login-brand">
+        <div>
+          <div class="logo-badge">
+            <span class="logo-icon">ر</span>
+            <span>رصد</span>
+          </div>
+          <p style="margin-top: 14px; font-size: 20px; font-weight: 700; color: #fff;">
+            نظام إدارة غياب الطلاب ودرجاتهم
+          </p>
+          <p style="margin-top: 20px; font-size: 16px; color: rgba(255,255,255,0.85); line-height: 1.9;">
+            • سجّل حضور فصلك في أقل من دقيقة بلمسة واحدة أو بلوحة المفاتيح.<br>
+            • حساب تلقائي للمجاميع والتقديرات وتصدير كشوف Excel و PDF.<br>
+            • مزامنة سحابية فورية بين الكمبيوتر والموبايل.<br>
+            • إشعارات واتساب سريعة وطباعة بطاقات QR لأولياء الأمور.<br>
+            • منفذ اطلاع خاص لولي الأمر برقم الجلوس والكود.
+          </p>
+        </div>
+
+        <div style="border-top: 1px solid rgba(255,255,255,0.18); padding-top: 16px; font-size: 15px; color: #cfe0e6;">
+          <strong id="brand-school-name">مدرسة النور الإعدادية</strong> — العام الدراسي ٢٠٢٦ / ٢٠٢٧
+        </div>
+      </div>
+
+      <div class="login-forms">
+        <div class="login-tabs">
+          <div class="login-tab active" id="tab-staff" onclick="switchLoginTab('staff')">دخول الموظفين</div>
+          <div class="login-tab" id="tab-parent" onclick="switchLoginTab('parent')">دخول ولي الأمر</div>
+        </div>
+
+        <!-- طريق الموظف -->
+        <form id="staff-login-form" onsubmit="handleStaffLogin(event)">
+          <div class="form-group">
+            <label>اسم الدخول <span class="required-star">*</span></label>
+            <input type="text" id="staff-username" class="form-control" value="mona.abdulrahman" placeholder="مثال: mona.abdulrahman" required>
+            <div class="helper-text">من ٤ إلى ٣٠ حرفاً بدون مسافات</div>
+          </div>
+
+          <div class="form-group">
+            <label>كلمة المرور <span class="required-star">*</span></label>
+            <input type="password" id="staff-password" class="form-control" value="12345678" placeholder="••••••••" required>
+            <div class="error-msg" id="staff-login-error"></div>
+          </div>
+
+          <button type="submit" class="btn btn-primary" style="width: 100%;">دخول إلى النظام</button>
+
+          <!-- اختصارات تجربة الأدوار -->
+          <div style="margin-top: 22px; padding-top: 14px; border-top: 1px dashed var(--border);">
+            <div class="helper-text" style="margin-bottom: 8px;">دخول سريع لاختبار الأدوار (كلمة المرور: ١٢٣٤٥٦٧٨):</div>
+            <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+              <button type="button" class="btn btn-secondary" style="font-size: 14px; padding: 6px 12px; min-height: 38px;" onclick="quickFillStaff('mona.abdulrahman')">👩‍🏫 معلم (أ. منى)</button>
+              <button type="button" class="btn btn-secondary" style="font-size: 14px; padding: 6px 12px; min-height: 38px;" onclick="quickFillStaff('wakeel.ahmed')">📋 الوكيل</button>
+              <button type="button" class="btn btn-secondary" style="font-size: 14px; padding: 6px 12px; min-height: 38px;" onclick="quickFillStaff('sami.abdelhakim')">🏛️ المدير</button>
+              <button type="button" class="btn btn-secondary" style="font-size: 14px; padding: 6px 12px; min-height: 38px;" onclick="quickFillStaff('hala.fathy')">🛠️ مسؤول النظام</button>
+            </div>
+          </div>
+        </form>
+
+        <!-- طريق ولي الأمر -->
+        <form id="parent-login-form" style="display: none;" onsubmit="handleParentLogin(event)">
+          <div class="form-group">
+            <label>رقم جلوس الطالب <span class="required-star">*</span></label>
+            <input type="text" id="parent-seat" class="form-control" inputmode="numeric" maxlength="4" value="1023" placeholder="مثال: 1023" required>
+            <div class="helper-text">مكوّن من ٤ أرقام</div>
+          </div>
+
+          <div class="form-group">
+            <label>كود الدخول <span class="required-star">*</span></label>
+            <input type="text" id="parent-code" class="form-control" inputmode="numeric" maxlength="6" value="472910" placeholder="مثال: 472910" required>
+            <div class="helper-text">الكود المكون من ٦ أرقام الصادر من المدرسة (لا يحتاج ولي الأمر حساباً)</div>
+            <div class="error-msg" id="parent-login-error"></div>
+          </div>
+
+          <button type="submit" class="btn btn-primary" style="width: 100%;">عرض بيانات ابني</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. واجهة النظام الرئيسية بعد الدخول -->
+  <div id="app-shell" class="app-layout" style="display: none;">
+    <aside class="sidebar no-print">
+      <div class="sidebar-header">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <span class="logo-icon-sm">ر</span>
+          <div>
+            <div style="font-size: 24px; font-weight: 800; color: var(--turquoise); line-height:1.1;">رصد</div>
+            <div style="font-size: 13px; color: #cfe0e6;" id="sidebar-school-title">إدارة الغياب والدرجات</div>
+          </div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebar-menu"></nav>
+
+      <div style="padding: 16px; border-top: 1px solid rgba(255,255,255,0.12);">
+        <button class="btn btn-secondary" style="width: 100%; font-size: 15px; min-height: 44px;" onclick="logout()">🚪 تسجيل الخروج</button>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar no-print">
+        <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
+          <div id="breadcrumb" style="font-weight: 700; color: var(--teal-dark); font-size: 17px;">رصد › الرئيسية</div>
+          <span id="cloud-sync-badge" class="sync-badge sync-loading">⏳ جارٍ الاتصال بالسحابة...</span>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <div style="text-align: left;">
+            <div id="current-user-name" style="font-weight: 700; font-size: 16px; color: var(--navy);"></div>
+            <div id="current-user-role" style="font-size: 13px; color: var(--text-muted);"></div>
+          </div>
+        </div>
+      </header>
+
+      <div class="page-body" id="main-view"></div>
+    </main>
+  </div>
+
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
