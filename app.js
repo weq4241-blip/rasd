@@ -1486,6 +1486,16 @@ function setStudentStatusLogic(sid, v) {
   state.und.push({ sid, prev: r ? { ...r } : null });
   let auditPatch;
   let targetObj;
+  if (v === '') {
+    // مسح الحالة: يُحذف السجل نهائيًا بدل كتابة سجل فاضي
+    const delAudit = buildAuditPatch('الحضور', stuName(sid), r ? r.st : '—', 'مسح الحالة');
+    if (r) {
+      const idx = DB.rec.findIndex(x => x.sid == sid && x.date === today);
+      if (idx >= 0) DB.rec.splice(idx, 1);
+    }
+    queuePatchWrite({ [`rec/${recKey}`]: null, ...delAudit });
+    return;
+  }
   if (r) {
     auditPatch = buildAuditPatch('الحضور', stuName(sid), r.st, v);
     r.id = recKey;
