@@ -1,0 +1,87 @@
+{
+  "rules": {
+    "rasd_v2": {
+      ".read": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists()",
+      ".write": false,
+      "auth": {
+        ".read": "auth != null",
+        ".write": false
+      },
+      "users": {
+        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).val() === 'admin'"
+      },
+      "subj": {
+        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).val() === 'admin'"
+      },
+      "classes": {
+        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).val() === 'admin'"
+      },
+      "students": {
+        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).val() === 'admin'"
+      },
+      "enr": {
+        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).val() === 'admin'"
+      },
+      "parents": {
+        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).val() === 'admin'"
+      },
+      "ps": {
+        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).val() === 'admin'"
+      },
+      "archives": {
+        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).val() === 'admin'"
+      },
+      "tpl": {
+        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).val() === 'admin'"
+      },
+      "days": {
+        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).val() === 'admin'"
+      },
+      "notices": {
+        ".write": "auth != null && (root.child('rasd_v2/auth').child(auth.uid).val() === 'manager' || root.child('rasd_v2/auth').child(auth.uid).val() === 'admin')"
+      },
+      "excuseReqs": {
+        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists()"
+      },
+      "audit": {
+        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists()"
+      },
+      "rec": {
+        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists() && root.child('rasd_v2/auth').child(auth.uid).val() != 'parent'"
+      },
+      "periodRec": {
+        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists() && root.child('rasd_v2/auth').child(auth.uid).val() != 'parent'"
+      },
+      "closed": {
+        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists() && root.child('rasd_v2/auth').child(auth.uid).val() != 'parent'"
+      },
+      "ass": {
+        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists() && root.child('rasd_v2/auth').child(auth.uid).val() != 'parent'"
+      },
+      "issued": {
+        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists() && root.child('rasd_v2/auth').child(auth.uid).val() != 'parent'"
+      },
+      "types": {
+        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists() && root.child('rasd_v2/auth').child(auth.uid).val() != 'parent'"
+      },
+      "wts": {
+        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists() && root.child('rasd_v2/auth').child(auth.uid).val() != 'parent'"
+      },
+      "grades": {
+        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists() && root.child('rasd_v2/auth').child(auth.uid).val() != 'parent'"
+      },
+      "rules": {
+        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists() && root.child('rasd_v2/auth').child(auth.uid).val() != 'parent'"
+      },
+      "set": {
+        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists() && root.child('rasd_v2/auth').child(auth.uid).val() != 'parent'"
+      },
+      "seq": {
+        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists() && root.child('rasd_v2/auth').child(auth.uid).val() != 'parent'"
+      },
+      "rev": {
+        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists() && root.child('rasd_v2/auth').child(auth.uid).val() != 'parent'"
+      }
+    }
+  }
+}
