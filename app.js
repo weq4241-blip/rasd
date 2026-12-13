@@ -413,6 +413,18 @@ const roster = cid => (DB.enr || [])
   .map(e => getStu(e.sid))
   .filter(s => s && s.st === 'نشط');
 
+// عدّ الطلاب الناقصين فعلاً في خانة (فصل + مادة + مكوّن + أسبوع) — يعتمد على نفس قائمة الفصل
+// ويطابق السجلات بالحقول (sid/subjId/t/wk) لا بالمفاتيح، ويعدّ الدرجة الفارغة ناقصة.
+function missingGradesFor(cid, subjId, tid, wk) {
+  const ro = roster(cid);
+  const subj = Number(subjId || 1);
+  const missing = ro.filter(s => !(DB.ass || []).some(x =>
+    x && x.sid == s.id && Number(x.subjId || 1) === subj && Number(x.t) === Number(tid) &&
+    Number(x.wk) === Number(wk) && x.sc !== null && x.sc !== undefined && x.sc !== ''
+  ));
+  return { total: ro.length, missing: missing.length, missingStudents: missing.map(s => s.id) };
+}
+
 const termDays = () => {
   const today = getToday();
   return Math.max(1, (DB.days || []).filter(d => d.date >= DB.set.termStart && d.date <= today).length);
@@ -1278,8 +1290,9 @@ function renderTeacherHome() {
   const pend = myClasses.find(c => !isClassClosed(c.id, today));
   const ro = myClasses.length ? roster(state.cid) : [];
   const mySubjId = U.subjId || 1;
-  const miss = ro.filter(s => !(DB.ass || []).some(a => a.sid == s.id && (a.subjId || 1) == mySubjId && a.t == 1 && a.wk == 4)).length;
   const gradeHomeWk = 4;
+  const missInfo = missingGradesFor(state.cid, mySubjId, 1, gradeHomeWk);
+  const miss = missInfo.missing;
   const gradeHomeRec = (DB.gradeClose || {})[gradeCellKey(state.cid, mySubjId, 1, gradeHomeWk)] || null;
   const gradeHomeState = { wk: gradeHomeWk, rec: gradeHomeRec };
   const atRisk = detectAtRiskStudents().slice(0, 4);
