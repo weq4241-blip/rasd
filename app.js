@@ -27,6 +27,7 @@ let state = {
   err: '',
   w: null,
   g: null,
+  page: { stu: 0, daily: 0, audit: 0, arch: 0 },
   imp: null,
   impTxt: ''
 };
@@ -197,6 +198,12 @@ function auditLog(tb, f, o, nw) {
     u: U ? U.name : 'ولي أمر',
     tb, f, o: String(o), n: String(nw)
   });
+  // سقف السجل: يبقى آخر AUDIT_CAP سجلاً في المستند، والأقدم يُنقل إلى أرشيف محدود الحجم
+  if (DB.audit.length > AUDIT_CAP) {
+    const moved = DB.audit.splice(0, DB.audit.length - AUDIT_CAP);
+    DB.auditArchive = (DB.auditArchive || []).concat(moved);
+    if (DB.auditArchive.length > AUDIT_CAP * 3) DB.auditArchive = DB.auditArchive.slice(-AUDIT_CAP * 3);
+  }
 }
 
 // =========================================================================
@@ -434,6 +441,7 @@ const NAV_CONFIG = {
     { id: 'stu', label: 'الفصول والطلاب', icon: '🎓' },
     { id: 'qrcards', label: 'بطاقات أولياء الأمور QR', icon: '🪪' },
     { id: 'staff', label: 'المعلمون والمستخدمون', icon: '👥' },
+    { id: 'arch', label: 'الأرشيف والاستعادة', icon: '🗄️' },
     { id: 'school', label: 'الفصول والمواد والمدرسة', icon: '🏫' },
     { id: 'audit', label: 'سجل العمليات', icon: '🛡️' },
     { id: 'bak', label: 'الترحيل والنسخ الاحتياطي', icon: '☁️' }
@@ -472,7 +480,55 @@ function enterShell() {
   renderApp();
 }
 
+// فتح/غلق القائمة الجانبية على الشاشات الصغيرة
+function toggleSidebar() {
+  const sb = document.querySelector('.sidebar');
+  if (sb) sb.classList.toggle('open');
+}
+
+// قائمة الشريط العلوي: تنقل + خروج + تغيير كلمة المرور (تعمل باللمس وبلوحة المفاتيح)
+function toggleHeaderMenu(ev) {
+  if (ev) ev.stopPropagation();
+  const el = document.getElementById('hdr-menu');
+  const btn = document.getElementById('hdr-menu-btn');
+  if (!el) return;
+  const open = el.style.display !== 'none';
+  if (open) { closeHeaderMenu(); return; }
+  const role = P ? 'parent' : (U ? U.role : null);
+  const items = NAV_CONFIG[role] || [];
+  el.innerHTML = items.map(i => `
+      <button class="hdr-item ${currentView === i.id ? 'active' : ''}" role="menuitem"
+        onclick="closeHeaderMenu(); goView('${i.id}')">${i.icon} ${esc(i.label)}</button>
+    `).join('') + `
+      <div class="hdr-sep"></div>
+      <button class="hdr-item" role="menuitem" onclick="closeHeaderMenu(); pullLatestFromCloud()">🔄 تحديث من السحابة</button>
+      ${U ? `<button class="hdr-item" role="menuitem" onclick="closeHeaderMenu(); handleChangeOwnPassword()">🔑 تغيير كلمة المرور</button>` : ''}
+      <button class="hdr-item danger" role="menuitem" onclick="closeHeaderMenu(); logout()">🚪 تسجيل الخروج</button>
+    `;
+  el.style.display = 'block';
+  if (btn) btn.setAttribute('aria-expanded', 'true');
+  const first = el.querySelector('button');
+  if (first) first.focus();
+}
+
+function closeHeaderMenu() {
+  const el = document.getElementById('hdr-menu');
+  const btn = document.getElementById('hdr-menu-btn');
+  if (el) el.style.display = 'none';
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+document.addEventListener('click', e => {
+  const wrap = document.querySelector('.header-menu-wrap');
+  if (wrap && !wrap.contains(e.target)) closeHeaderMenu();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { closeHeaderMenu(); const sb = document.querySelector('.sidebar'); if (sb) sb.classList.remove('open'); }
+});
+
 function goView(v, cid = null) {
+  const sb = document.querySelector('.sidebar');
+  if (sb) sb.classList.remove('open');
   currentView = v;
   if (cid) state.cid = Number(cid);
   state.msg = '';
@@ -513,7 +569,7 @@ function renderApp() {
     teacher: { home: renderTeacherHome, daily: renderTeacherDaily, qrscan: renderTeacherQRScanner, grades: renderTeacherGrades, honors: renderHonorsAndCertificates, reports: renderTeacherReports, tpl: renderTeacherTemplates },
     agent: { home: renderAgentHome, control: renderMasterControlSheet, rep: renderBranchReport, rpt: renderRepeatedAbsences, cfg: renderWeightsConfig },
     manager: { home: renderManagerDashboard, control: renderMasterControlSheet, honors: renderHonorsAndCertificates, rep: renderBranchReport, rpt: renderRepeatedAbsences, notices: renderManagerNotices },
-    admin: { stu: renderAdminStudents, qrcards: renderAdminQRCards, staff: renderAdminStaff, school: renderAdminSchoolSettings, audit: renderAdminAudit, bak: renderAdminBackup }
+    admin: { stu: renderAdminStudents, qrcards: renderAdminQRCards, staff: renderAdminStaff, school: renderAdminSchoolSettings, audit: renderAdminAudit, bak: renderAdminBackup, arch: renderAdminArchive }
   };
 
   viewEl.innerHTML = viewsMap[U.role][currentView]();
@@ -706,7 +762,7 @@ function renderTeacherDaily() {
           </tr>
         </thead>
         <tbody>
-          ${filteredRoster.length ? filteredRoster.map((s, idx) => {
+          ${filteredRoster.length ? (() => { const pg = pageSlice('daily', filteredRoster); state._dailyPg = pg; return pg.rows; })().map((s, idx) => {
             const r = todayRec(s.id);
             const v = r ? r.st : (state.period === 0 && isClassClosed(cid) ? 'حاضر' : null);
             const isFocused = !closed && idx === state.focusedRowIdx;
@@ -739,6 +795,7 @@ function renderTeacherDaily() {
           }).join('') : '<tr><td colspan="4">لا يوجد طلاب مسجلون في هذا الفصل بعد.</td></tr>'}
         </tbody>
       </table>
+      ${pagerHTML('daily', state._dailyPg)}
     </div>
 
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-top:16px;">
@@ -1070,6 +1127,9 @@ function renderHonorsAndCertificates() {
 
   const topStudents = ranked.slice(0, 5);
   const selectedStu = state.certSid ? getStu(state.certSid) : (topStudents[0] ? topStudents[0].s : null);
+  // التقدير المطبوع في الشهادة يُقرأ من الحساب الفعلي للطالب (كان «ممتاز» ثابتة للجميع)
+  const certRank = selectedStu ? ranked.find(r => r.s.id === selectedStu.id) : null;
+  const certGrade = certRank ? certRank.g : '—';
   const schoolName = DB.set.schoolName || 'مدرسة النور الإعدادية';
   const cls = getCls(state.cid);
 
@@ -1124,7 +1184,7 @@ function renderHonorsAndCertificates() {
         <div class="cert-student">${esc(selectedStu.name)}</div>
         <div class="cert-body">
           المقيد بـ <strong>${esc(cls.grade)} — فصل (${esc(toAr(cls.name))})</strong>،<br>
-          وذلك لتفوقه الدراسي الملحوظ وحصوله على تقدير <strong>(ممتاز)</strong> والتزامه بالانضباط والمواظبة،<br>
+          وذلك لحصوله على تقدير <strong>(${esc(certGrade)})</strong> بمجموع (${certRank ? fmtDec(certRank.tot) : '—'}) والتزامه بالانضباط والمواظبة،<br>
           متمنين له دوام التوفيق والنجاح.
         </div>
         <div class="sig-row" style="margin-top:36px;">
@@ -1140,6 +1200,28 @@ function renderHonorsAndCertificates() {
 // =========================================================================
 // 4. التقارير والكشوف الرسمية وقوالب الطباعة
 // =========================================================================
+// ============ ترقيم القوائم الطويلة (بدل رسم ٨٠٠+ صف مرة واحدة) ============
+const PAGE_SIZE = { stu: 25, daily: 40, audit: 50, arch: 25 };
+function pageSlice(kind, arr) {
+  const size = PAGE_SIZE[kind] || 25;
+  const pages = Math.max(1, Math.ceil(arr.length / size));
+  const p = Math.min(state.page[kind] || 0, pages - 1);
+  state.page[kind] = p;
+  return { rows: arr.slice(p * size, p * size + size), pages, p, total: arr.length };
+}
+function pagerHTML(kind, info) {
+  if (!info || info.pages <= 1) return '';
+  const btn = (label, target, disabled) =>
+    `<button class="btn btn-secondary btn-sm" ${disabled ? 'disabled' : ''} onclick="state.page.${kind}=${target}; renderApp()">${label}</button>`;
+  return `
+    <div class="pager no-print">
+      ${btn('‹ السابق', Math.max(0, info.p - 1), info.p === 0)}
+      <span class="pager-info">صفحة ${toAr(info.p + 1)} من ${toAr(info.pages)} — ${toAr(info.total)} سجلاً</span>
+      ${btn('التالي ›', Math.min(info.pages - 1, info.p + 1), info.p >= info.pages - 1)}
+    </div>
+  `;
+}
+
 const chunkArray = (arr, size) => {
   const out = [];
   for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
@@ -1969,7 +2051,7 @@ function renderAdminStudents() {
           </tr>
         </thead>
         <tbody>
-          ${ro.length ? ro.map(s => {
+          ${ro.length ? (() => { const pg = pageSlice('stu', ro); state._stuPg = pg; return pg.rows; })().map(s => {
             const p = DB.parents.find(x => x.id == s.id);
             return `
               <tr>
@@ -1984,6 +2066,8 @@ function renderAdminStudents() {
                 <td>${p ? statusBadge(toAr(p.code), 'blue') : '—'}</td>
                 <td style="display:flex; gap:6px; flex-wrap:wrap;">
                   <a href="${buildWhatsAppLinkForStudent(s.id)}" target="_blank" rel="noopener" class="btn btn-whatsapp btn-sm">💬 إرسال الكود</a>
+                  <button class="btn btn-secondary btn-sm" onclick="handleMoveStudent(${s.id}, 'move')">↔️ نقل</button>
+                  <button class="btn btn-secondary btn-sm" onclick="handleMoveStudent(${s.id}, 'promote')">⬆️ ترقية</button>
                   <button class="btn btn-secondary btn-sm" onclick="handleArchiveStudent(${s.id})">أرشفة</button>
                 </td>
               </tr>
@@ -1991,6 +2075,29 @@ function renderAdminStudents() {
           }).join('') : '<tr><td colspan="6">لا يوجد طلاب في هذا الفصل بعد. أضف طلاباً من النماذج أدناه.</td></tr>'}
         </tbody>
       </table>
+      ${pagerHTML('stu', state._stuPg)}
+    </div>
+
+    <div class="kpi-card" style="margin-top:20px; border-inline-start-color: var(--amber);">
+      <h2>إعادة فتح رصد يوم مغلق</h2>
+      <p class="helper-text" style="margin-bottom:10px;">إجراء إداري مسجّل في سجل العمليات: يفتح اليوم لتصحيح الأخطاء فقط. يُطلب سبب إلزامي.</p>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:end;">
+        <div class="form-group" style="margin-bottom:0;">
+          <label>الفصل</label>
+          <select id="ro_cls" class="form-control" style="min-width:150px;">
+            ${DB.classes.map(c => `<option value="${c.id}">فصل ${esc(toAr(c.name))}</option>`).join('')}
+          </select>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label>التاريخ</label>
+          <input id="ro_date" type="date" class="form-control" value="${todayStr()}" max="${todayStr()}">
+        </div>
+        <div class="form-group" style="margin-bottom:0; flex:1; min-width:200px;">
+          <label>سبب إعادة الفتح (إلزامي)</label>
+          <input id="ro_reason" class="form-control" placeholder="مثال: تصحيح خطأ في رصد فصل ١/٢">
+        </div>
+        <button class="btn btn-secondary" onclick="handleReopenAttendance()">🔓 إعادة الفتح</button>
+      </div>
     </div>
 
     <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap:16px; margin-top:20px;">
@@ -2037,6 +2144,23 @@ function renderAdminStudents() {
   `;
 }
 
+// إعادة فتح يوم رصد مغلق: مسؤول النظام فقط، مع سبب إلزامي في سجل العمليات
+function handleReopenAttendance() {
+  if (!U || U.role !== 'admin') { state.msg = '!إعادة الفتح من صلاحية مسؤول النظام'; renderApp(); return; }
+  const cid = Number(document.getElementById('ro_cls').value);
+  const date = document.getElementById('ro_date').value;
+  const reason = document.getElementById('ro_reason').value.trim();
+  if (!date) { state.msg = '!اختر التاريخ'; renderApp(); return; }
+  if (reason.length < 5) { state.msg = '!سبب إعادة الفتح إلزامي (٥ أحرف على الأقل)'; renderApp(); return; }
+  const key = cid + '_' + date;
+  if (!DB.closed[key]) { state.msg = '!هذا اليوم غير مغلق أصلاً'; renderApp(); return; }
+  delete DB.closed[key];
+  auditLog('إعادة فتح رصد', 'فصل ' + getCls(cid).name + ' — ' + formatDateAr(date), 'مغلق', 'مفتوح — السبب: ' + reason);
+  state.msg = 'تم إعادة فتح رصد ' + formatDateAr(date) + ' لفصل ' + getCls(cid).name;
+  saveDB(true);
+  renderApp();
+}
+
 function handleUpdateParentPhone(sid, phoneVal) {
   const p = DB.parents.find(x => x.id == sid);
   if (p) {
@@ -2076,6 +2200,26 @@ function handleAddStudent() {
   renderApp();
 }
 
+// نقل طالب إلى فصل آخر (يُستخدم للنقل والترقية الفردية)
+function handleMoveStudent(sid, kind) {
+  const s = getStu(sid);
+  const en = getEnr(sid);
+  if (!s || !en) return;
+  const options = DB.classes.filter(c => c.id != en.cid);
+  if (!options.length) { state.msg = '!لا يوجد فصل آخر متاح'; renderApp(); return; }
+  const list = options.map(c => c.id + ' = ' + c.name + ' (' + c.grade + ')').join('\n');
+  const ans = prompt((kind === 'promote' ? 'ترقية ' : 'نقل ') + s.name + ' إلى أي فصل؟\n' + list, String(options[0].id));
+  if (!ans) return;
+  const target = DB.classes.find(c => String(c.id) === String(ans).trim());
+  if (!target) { state.msg = '!رقم الفصل غير صحيح'; renderApp(); return; }
+  const oldCls = getCls(en.cid);
+  en.cid = target.id;
+  auditLog(kind === 'promote' ? 'ترقية طالب' : 'نقل طالب', s.name, 'فصل ' + oldCls.name, 'فصل ' + target.name);
+  state.msg = 'تم ' + (kind === 'promote' ? 'ترقية' : 'نقل') + ' ' + s.name + ' إلى فصل ' + target.name;
+  saveDB(true);
+  renderApp();
+}
+
 function handleArchiveStudent(sid) {
   const s = getStu(sid);
   if (!s) return;
@@ -2108,6 +2252,72 @@ function handleConfirmImport() {
   state.impTxt = '';
   state.msg = 'تم استيراد الطلاب المقبولين وحفظهم في السحابة';
   saveDB();
+  renderApp();
+}
+
+// الأرشيف: الطلاب المؤرشفون + استعادة فردية، وأعوام مؤرشفة
+function renderAdminArchive() {
+  const archived = (DB.students || []).filter(s => s.st === 'مؤرشف');
+  const years = DB.archives || [];
+  return `
+    <div>
+      <h1>الأرشيف والاستعادة</h1>
+      <p class="helper-text">الطلاب المؤرشفون يختفون من الفصول والشاشات، وهنا يمكن استعادتهم أو مراجعة أعوام سابقة.</p>
+    </div>
+
+    <div class="kpi-card">
+      <h2>الطلاب المؤرشفون (${toAr(archived.length)})</h2>
+      <div class="table-card">
+        <table class="rasd-table">
+          <thead><tr><th>اسم الطالب</th><th>الفصل السابق</th><th>رقم الجلوس</th><th>إجراء</th></tr></thead>
+          <tbody>
+            ${archived.length ? (() => { const pg = pageSlice('arch', archived); state._archPg = pg; return pg.rows; })().map(s => {
+              const en = (DB.enr || []).find(e => e.sid == s.id);
+              return `
+                <tr>
+                  <td><strong>${esc(s.name)}</strong></td>
+                  <td>${en ? 'فصل ' + esc(toAr(getCls(en.cid).name)) : '—'}</td>
+                  <td>${en ? esc(toAr(en.seat)) : '—'}</td>
+                  <td><button class="btn btn-primary btn-sm" onclick="handleRestoreStudent(${s.id})">↩️ استعادة</button></td>
+                </tr>
+              `;
+            }).join('') : '<tr><td colspan="4">لا يوجد طلاب مؤرشفون.</td></tr>'}
+          </tbody>
+        </table>
+        ${pagerHTML('arch', state._archPg)}
+      </div>
+    </div>
+
+    <div class="kpi-card" style="margin-top:16px;">
+      <h2>الأعوام الدراسية المؤرشفة (${toAr(years.length)})</h2>
+      <div class="table-card">
+        <table class="rasd-table">
+          <thead><tr><th>العام</th><th>تاريخ الأرشفة</th><th>عدد الطلاب</th><th>عدد سجلات الغياب</th></tr></thead>
+          <tbody>
+            ${years.length ? years.slice().reverse().map(a => `
+              <tr>
+                <td><strong>${esc(a.year)}</strong></td>
+                <td>${a.archivedAt ? formatDateAr(a.archivedAt) : '—'}</td>
+                <td>${esc(toAr(a.studentsCount))}</td>
+                <td>${esc(toAr(a.recordsCount))}</td>
+              </tr>
+            `).join('') : '<tr><td colspan="4">لا توجد أعوام مؤرشفة.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+      <p class="helper-text" style="margin-top:10px;">ملخص الأعوام يُحفظ داخل المستند؛ استعادة عام كامل تتم من ملف النسخة الاحتياطية JSON.</p>
+    </div>
+  `;
+}
+
+function handleRestoreStudent(sid) {
+  const s = getStu(sid);
+  if (!s) return;
+  if (U.role !== 'admin') return;
+  s.st = 'نشط';
+  auditLog('الطلاب', s.name, 'مؤرشف', 'نشط');
+  state.msg = 'تمت استعادة الطالب: ' + s.name;
+  saveDB(true);
   renderApp();
 }
 
@@ -2149,7 +2359,7 @@ function renderAdminQRCards() {
                 </div>
               </div>
               <div style="text-align:center;">
-                <img src="${qrImgUrl}" alt="QR" style="width:92px; height:92px; border:1px solid var(--border); border-radius:6px; padding:2px;">
+                <img src="${qrImgUrl}" alt="QR" width="92" height="92" style="width:92px; height:92px; border:1px solid var(--border); border-radius:6px; padding:2px; background:#fff;">
                 <div style="font-size:10px; color:var(--text-muted);">امسح للدخول</div>
               </div>
             </div>
@@ -2499,7 +2709,7 @@ function renderAdminAudit() {
           </tr>
         </thead>
         <tbody>
-          ${DB.audit.slice(-80).reverse().map(a => {
+          ${(() => { const pg = pageSlice('audit', DB.audit.slice().reverse()); state._auditPg = pg; return pg.rows; })().map(a => {
             const d = new Date(a.t);
             return `
               <tr>
@@ -2514,6 +2724,10 @@ function renderAdminAudit() {
           }).join('')}
         </tbody>
       </table>
+      ${pagerHTML('audit', state._auditPg)}
+      <p class="helper-text" style="margin-top:8px;">
+        إجمالي السجل: ${esc(toAr(DB.audit.length))} عملية — الأرشيف المضغوط: ${esc(toAr((DB.auditArchive || []).length))} عملية (يحفظ التطبيق آخر ${esc(toAr(AUDIT_CAP))} فقط في المستند).
+      </p>
     </div>
   `;
 }
@@ -2770,6 +2984,28 @@ function handleParentSubmitExcuse() {
   renderApp();
 }
 
+// مهلة الجلسة: خروج تلقائي بعد ٣٠ دقيقة بلا نشاط (التغييرات المعلّقة تبقى في الطابور)
+const SESSION_IDLE_MS = 30 * 60 * 1000;
+let lastActivityAt = Date.now();
+['click', 'keydown', 'touchstart', 'mousemove'].forEach(ev =>
+  document.addEventListener(ev, () => { lastActivityAt = Date.now(); }, { passive: true })
+);
+setInterval(() => {
+  if (!U && !P) return;
+  if (Date.now() - lastActivityAt < SESSION_IDLE_MS) return;
+  Session.clear();
+  U = null;
+  P = null;
+  state.msg = '';
+  state.err = '';
+  const shell = document.getElementById('app-shell');
+  const login = document.getElementById('login-screen');
+  if (shell) shell.style.display = 'none';
+  if (login) login.style.display = 'flex';
+  const errEl = document.getElementById('staff-login-error');
+  if (errEl) errEl.textContent = 'انتهت الجلسة بسبب عدم النشاط — سجّل الدخول مرة أخرى';
+}, 60000);
+
 window.addEventListener('DOMContentLoaded', () => {
   initCloudDB();
 });
@@ -2816,4 +3052,4 @@ function renderSyncBanner() {
       ${SYNC_STATE === 'conflict' ? `<button class="btn btn-secondary btn-sm" onclick="discardPendingAndReload()">تحديث من السحابة (تجاهل تغييراتي)</button>` : ''}
     </div>
   `;
-            }
+             }
