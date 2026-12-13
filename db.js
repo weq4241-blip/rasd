@@ -98,6 +98,26 @@ function staffLoginToEmail(login) {
   return clean.includes('@') ? clean : `${clean}@${STAFF_EMAIL_DOMAIN}`;
 }
 
+// مفتاح آمن لاسم الدخول (نقطة/رموز محجوزة في مسارات Firebase)
+function staffLoginKey(login) {
+  return String(login || '').trim().toLowerCase().replace(/@.*$/, '').replace(/[.#$\[\]\/]/g, '_');
+}
+
+// بريد الدخول الفعلي: بعد إعادة تعيين كلمة المرور تنتقل الهوية إلى بريد نسخة (login.rN)
+async function resolveStaffEmail(login) {
+  const raw = String(login || '').trim();
+  if (raw.includes('@')) return staffLoginToEmail(raw);
+  const base = staffLoginToEmail(raw);
+  try {
+    const res = await fetch(`${FIREBASE_BASE_URL}/loginAuth/${encodeURIComponent(staffLoginKey(raw))}.json`);
+    if (res.ok) {
+      const v = await res.json();
+      if (typeof v === 'string' && v.includes('@')) return v;
+    }
+  } catch (e) {}
+  return base;
+}
+
 // تجديد رمز الدخول تلقائياً قبل انتهاء صلاحيته بدقيقتين (الملاحظة ٤)
 async function ensureValidAuthToken() {
   if (!AUTH_SESSION.idToken) return false;
@@ -132,7 +152,7 @@ async function ensureValidAuthToken() {
 
 // تسجيل دخول الموظفين عبر Firebase Authentication REST API
 async function firebaseSignInStaff(login, password) {
-  const email = staffLoginToEmail(login);
+  const email = await resolveStaffEmail(login);
   const url = `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${FIREBASE_WEB_API_KEY}`;
   const res = await fetch(url, {
     method: 'POST',
