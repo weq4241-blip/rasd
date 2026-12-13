@@ -1435,7 +1435,7 @@ function renderTeacherDaily() {
       </div>
       <div style="font-size:14px; font-weight:700; color:var(--teal-dark); display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
         ${state.period > 0 ? `🕒 وضع رصد الحصة (${toAr(state.period)})` : (isClassClosed(cid, today) ? '🔒 أُغلق رصد اليوم — لا يمكن التعديل' : '💾 حفظ جزئي فوري بمفتاح السجل')}
-        ${(state.period === 0 && isClassClosed(cid, today)) ? `<button class="btn btn-secondary btn-sm" onclick="handleRequestReopen('att','${cid}_${today}','حضور فصل ${escapeHtml(toAr((getCls(cid) || {}).name || ''))} — ${formatDateAr(today)}')">📨 طلب إعادة فتح</button>${reopenReqStatusBadge(reopenReqFor('att', cid + '_' + today))}` : ''}
+        ${(state.period === 0 && isClassClosed(cid, today)) ? `<button class="btn btn-secondary btn-sm" onclick="handleRequestReopen('att','${cid}_${today}','حضور فصل ${escapeHtml(toAr((getCls(cid) || {}).name || ''))} — ${formatDateAr(today)}')">📨 طلب إعادة فتح</button>` : ''}${reopenReqStatusBadge(reopenReqFor('att', cid + '_' + today), !isClassClosed(cid, today))}
       </div>
     </div>
 
@@ -1819,11 +1819,11 @@ function reopenReqFor(kind, cellKey) {
   return (DB.reopenReqs || []).filter(r => r && r.kind === kind && String(r.cellKey) === String(cellKey))
     .sort((x, y) => (y.ts || 0) - (x.ts || 0))[0] || null;
 }
-function reopenReqStatusBadge(req) {
+function reopenReqStatusBadge(req, cellOpen) {
   if (!req) return '';
   if (req.status === 'pending') return '<span class="badge badge-amber">📨 طلب إعادة فتح منتظر</span>';
-  if (req.status === 'approved') return '<span class="badge badge-green">✓ تم اعتماد إعادة الفتح' + (req.decidedBy ? ' — ' + escapeHtml(req.decidedBy) : '') + '</span>';
-  return '<span class="badge badge-red">✕ رُفض طلب إعادة الفتح' + (req.decidedBy ? ' — ' + escapeHtml(req.decidedBy) : '') + '</span>';
+  if (req.status === 'approved') return cellOpen ? '<span class="badge badge-green">✓ تم اعتماد إعادة الفتح' + (req.decidedBy ? ' — ' + escapeHtml(req.decidedBy) : '') + '</span>' : '';
+  return cellOpen ? '' : '<span class="badge badge-red">✕ رُفض طلب إعادة الفتح' + (req.decidedBy ? ' — ' + escapeHtml(req.decidedBy) : '') + '</span>';
 }
 function handleRequestReopen(kind, cellKey, label) {
   try {
@@ -2076,9 +2076,9 @@ function renderTeacherGrades() {
           ? (isProtectedAdmin(U)
               ? `<button class="btn btn-secondary" onclick="handleReopenGradeCell()">🔓 إعادة الفتح للتعديل</button>`
               : `<span class="badge badge-green">🔒 مغلق بعد الانتهاء</span>
-                 <button class="btn btn-secondary" onclick="handleRequestReopen('grades','${escapeHtml(gradeCellKey(state.cid, mySubjId, t.id, wk))}','${escapeHtml(cellTitle)}')">📨 طلب إعادة فتح</button>
-                 ${reopenReqStatusBadge(reopenReqFor('grades', gradeCellKey(state.cid, mySubjId, t.id, wk)))}`)
+                 <button class="btn btn-secondary" onclick="handleRequestReopen('grades','${escapeHtml(gradeCellKey(state.cid, mySubjId, t.id, wk))}','${escapeHtml(cellTitle)}')">📨 طلب إعادة فتح</button>`)
           : `<button class="btn btn-primary" onclick="handleCloseGradeCell()">✓ تم الانتهاء من الرصد</button>`}
+        ${reopenReqStatusBadge(reopenReqFor('grades', gradeCellKey(state.cid, mySubjId, t.id, wk)), !closeRec)}
         ${isProtectedAdmin(U) ? `<button class="btn btn-secondary" onclick="handleOpenAllComponentsForClass()">🔓 فتح كل مكوّنات هذا الفصل</button>` : ''}
         ${isProtectedAdmin(U) && !closeRec && Object.keys(DB.gradeClose || {}).length ? `<span class="helper-text">🔒 خانات منتهية أخرى: ${toAr(Object.keys(DB.gradeClose || {}).length)} — قائمة إعادة الفتح بالأسفل</span>` : ''}
       </div>
