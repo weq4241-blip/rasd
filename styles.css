@@ -484,3 +484,78 @@ tr.row-focused { background-color: #eaf7f6 !important; outline: 2px solid var(--
 }
 .sync-banner.pending { background: #fef5e6; color: #8a5a00; border: 1px solid var(--amber); }
 .sync-banner.conflict { background: #fbeae8; color: var(--red); border: 1px solid var(--red); }
+
+
+/* ===== إضافات المرحلة ٤: قائمة الشريط العلوي + الترقيم + الاستجابة ===== */
+.header-menu-wrap { position: relative; }
+.hdr-dropdown {
+  position: absolute;
+  inset-inline-start: 0;
+  top: calc(100% + 6px);
+  min-width: 240px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(18, 40, 58, 0.18);
+  padding: 6px;
+  z-index: 80;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+.hdr-item {
+  display: block;
+  width: 100%;
+  text-align: start;
+  background: none;
+  border: none;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--navy);
+  cursor: pointer;
+}
+.hdr-item:hover, .hdr-item:focus-visible { background: #eef6f8; outline: none; }
+.hdr-item.active { background: #e3f4f2; color: var(--teal-dark); }
+.hdr-item.danger { color: var(--red); }
+.hdr-sep { height: 1px; background: var(--border); margin: 6px 4px; }
+
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+  padding: 10px 4px 2px;
+}
+.pager-info { font-size: 14px; font-weight: 700; color: var(--text-muted); }
+
+/* الجوال والتابلت: قائمة جانبية منزلقة وجداول قابلة للتمرير */
+@media (max-width: 980px) {
+  .app-layout { display: block; }
+  .sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    inset-inline-start: 0;
+    width: 84vw;
+    max-width: 320px;
+    z-index: 90;
+    overflow-y: auto;
+    transform: translateX(110%);
+    transition: transform 0.22s ease;
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.25);
+  }
+  html[dir="rtl"] .sidebar { transform: translateX(110%); }
+  .sidebar.open { transform: none; }
+  .main-content { width: 100%; }
+  .topbar { flex-wrap: wrap; gap: 8px; }
+  .kpi-grid { grid-template-columns: 1fr; }
+  .table-card { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .rasd-table { min-width: 620px; }
+  .page-body { padding: 12px; }
+}
+@media (min-width: 981px) {
+  #sidebar-toggle { display: none; }
+}
