@@ -1433,8 +1433,9 @@ function renderTeacherDaily() {
         ${statusBadge('بعذر: ' + toAr(cnt['بعذر']), 'blue')}
         <strong>مرصود: ${toAr(done)} / ${toAr(fullRoster.length)}</strong>
       </div>
-      <div style="font-size:14px; font-weight:700; color:var(--teal-dark);">
+      <div style="font-size:14px; font-weight:700; color:var(--teal-dark); display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
         ${state.period > 0 ? `🕒 وضع رصد الحصة (${toAr(state.period)})` : (isClassClosed(cid, today) ? '🔒 أُغلق رصد اليوم — لا يمكن التعديل' : '💾 حفظ جزئي فوري بمفتاح السجل')}
+        ${(state.period === 0 && isClassClosed(cid, today)) ? `<button class="btn btn-secondary btn-sm" onclick="handleRequestReopen('att','${cid}_${today}','حضور فصل ${escapeHtml(toAr((getCls(cid) || {}).name || ''))} — ${formatDateAr(today)}')">📨 طلب إعادة فتح</button>${reopenReqStatusBadge(reopenReqFor('att', cid + '_' + today))}` : ''}
       </div>
     </div>
 
@@ -1813,6 +1814,115 @@ document.addEventListener('keydown', e => {
   }
 });
 
+// ===== طلبات إعادة الفتح: المعلم يطلب، المسؤول/الوكيل يعتمد أو يرفض =====
+function reopenReqFor(kind, cellKey) {
+  return (DB.reopenReqs || []).filter(r => r && r.kind === kind && String(r.cellKey) === String(cellKey))
+    .sort((x, y) => (y.ts || 0) - (x.ts || 0))[0] || null;
+}
+function reopenReqStatusBadge(req) {
+  if (!req) return '';
+  if (req.status === 'pending') return '<span class="badge badge-amber">📨 طلب إعادة فتح منتظر</span>';
+  if (req.status === 'approved') return '<span class="badge badge-green">✓ تم اعتماد إعادة الفتح' + (req.decidedBy ? ' — ' + escapeHtml(req.decidedBy) : '') + '</span>';
+  return '<span class="badge badge-red">✕ رُفض طلب إعادة الفتح' + (req.decidedBy ? ' — ' + escapeHtml(req.decidedBy) : '') + '</span>';
+}
+function handleRequestReopen(kind, cellKey, label) {
+  try {
+    const existing = reopenReqFor(kind, cellKey);
+    if (existing && existing.status === 'pending') { state.msg = '!يوجد طلب إعادة فتح منتظر بالفعل لهذه الخانة'; renderApp(); return; }
+    const reason = prompt('سبب طلب إعادة الفتح (اختياري):\n' + label, '');
+    if (reason === null) return;
+    const rid = 'rr_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+    const rec = {
+      id: rid, kind, cellKey: String(cellKey), cid: Number(state.cid),
+      label: String(label), by: U.name, login: U.login, role: U.role,
+      reason: String(reason || '').slice(0, 200),
+      status: 'pending', ts: Date.now(), at: getToday()
+    };
+    DB.reopenReqs = DB.reopenReqs || [];
+    DB.reopenReqs.push(rec);
+    const auditPatch = buildAuditPatch(kind === 'att' ? 'الحضور' : 'الدرجات', 'طلب إعادة فتح — ' + label, 'مغلق', 'طلب إعادة فتح' + (rec.reason ? ' (' + rec.reason + ')' : ''));
+    queuePatchWrite({ [`reopenReqs/${rid}`]: rec, ...auditPatch }, true);
+    state.msg = '✓ تم إرسال طلب إعادة الفتح إلى مسؤول النظام والوكيل';
+    renderApp();
+  } catch (err) { state.msg = '!' + (err.message || 'تعذر إرسال الطلب'); renderApp(); }
+}
+function canDecideReopen() {
+  return !!(U && (U.role === 'admin' || U.role === 'agent' || isProtectedAdmin(U)));
+}
+function handleApproveReopenRequest(rid) {
+  try {
+    assertCanWrite('admin_manage');
+    const r = (DB.reopenReqs || []).find(x => x && x.id === rid);
+    if (!r) return;
+    if (!canDecideReopen()) { state.msg = '!اعتماد الطلبات مقصور على مسؤول النظام والوكيل'; renderApp(); return; }
+    if (String(r.login) === String(U.login)) { state.msg = '!لا يمكنك اعتماد طلبك أنت — يعتمده مسؤول آخر'; renderApp(); return; }
+    if (r.status !== 'pending') { state.msg = '!هذا الطلب لم يعد منتظراً'; renderApp(); return; }
+    if (!confirm('اعتماد طلب إعادة الفتح؟\n' + r.label + '\nمقدم الطلب: ' + r.by)) return;
+    const patch = {
+      [`reopenReqs/${rid}/status`]: 'approved',
+      [`reopenReqs/${rid}/decidedBy`]: U.name,
+      [`reopenReqs/${rid}/decidedAt`]: getToday(),
+      [`reopenReqs/${rid}/decidedTs`]: Date.now()
+    };
+    if (r.kind === 'att') { patch[`closed/${r.cellKey}`] = null; delete DB.closed[r.cellKey]; }
+    else { patch[`gradeClose/${r.cellKey}`] = null; delete DB.gradeClose[r.cellKey]; }
+    const auditPatch = buildAuditPatch(r.kind === 'att' ? 'الحضور' : 'الدرجات', 'اعتماد طلب إعادة فتح — ' + r.label, 'طلب من ' + r.by, 'أُعيد الفتح');
+    Object.assign(r, { status: 'approved', decidedBy: U.name, decidedAt: getToday() });
+    queuePatchWrite({ ...patch, ...auditPatch }, true);
+    state.msg = '✓ تم اعتماد الطلب وإعادة فتح الخانة';
+    renderApp();
+  } catch (err) { state.msg = '!' + err.message; renderApp(); }
+}
+function handleDeclineReopenRequest(rid) {
+  try {
+    assertCanWrite('admin_manage');
+    const r = (DB.reopenReqs || []).find(x => x && x.id === rid);
+    if (!r) return;
+    if (!canDecideReopen()) { state.msg = '!رفض الطلبات مقصور على مسؤول النظام والوكيل'; renderApp(); return; }
+    if (String(r.login) === String(U.login)) { state.msg = '!لا يمكنك رفض طلبك أنت'; renderApp(); return; }
+    if (r.status !== 'pending') { state.msg = '!هذا الطلب لم يعد منتظراً'; renderApp(); return; }
+    if (!confirm('رفض طلب إعادة الفتح؟\n' + r.label + '\nمقدم الطلب: ' + r.by)) return;
+    const patch = {
+      [`reopenReqs/${rid}/status`]: 'declined',
+      [`reopenReqs/${rid}/decidedBy`]: U.name,
+      [`reopenReqs/${rid}/decidedAt`]: getToday(),
+      [`reopenReqs/${rid}/decidedTs`]: Date.now()
+    };
+    const auditPatch = buildAuditPatch(r.kind === 'att' ? 'الحضور' : 'الدرجات', 'رفض طلب إعادة فتح — ' + r.label, 'طلب من ' + r.by, 'مرفوض');
+    Object.assign(r, { status: 'declined', decidedBy: U.name, decidedAt: getToday() });
+    queuePatchWrite({ ...patch, ...auditPatch }, true);
+    state.msg = '✓ تم رفض الطلب — الخانة تبقى مغلقة';
+    renderApp();
+  } catch (err) { state.msg = '!' + err.message; renderApp(); }
+}
+function renderPendingReopenRequests() {
+  if (!canDecideReopen()) return '';
+  const rows = (DB.reopenReqs || []).filter(r => r && r.status === 'pending').sort((x, y) => (x.ts || 0) - (y.ts || 0));
+  if (!rows.length) return '';
+  return `
+    <div class="table-card" style="margin-bottom:16px; border-inline-start:4px solid var(--amber);">
+      <h3 style="margin:0 0 10px;">📨 طلبات إعادة فتح منتظرة (${toAr(rows.length)})</h3>
+      <table class="rasd-table">
+        <thead><tr><th>النوع</th><th>الخانة</th><th>مقدم الطلب</th><th>السبب</th><th>التاريخ</th><th>قرار</th></tr></thead>
+        <tbody>
+          ${rows.map(r => `<tr>
+            <td>${r.kind === 'att' ? 'حضور' : 'درجات'}</td>
+            <td>${escapeHtml(r.label)}</td>
+            <td>${escapeHtml(r.by)} ${String(r.login) === String(U.login) ? '<span class="helper-text">(طلبك)</span>' : ''}</td>
+            <td>${escapeHtml(r.reason || '—')}</td>
+            <td>${escapeHtml(formatDateAr(r.at || ''))}</td>
+            <td style="display:flex; gap:6px; flex-wrap:wrap;">
+              ${String(r.login) === String(U.login)
+                ? '<span class="helper-text">لا يمكنك اعتماد طلبك</span>'
+                : `<button class="btn btn-primary btn-sm" onclick="handleApproveReopenRequest('${escapeHtml(r.id)}')">✓ اعتماد وفتح</button>
+                   <button class="btn btn-danger btn-sm" onclick="handleDeclineReopenRequest('${escapeHtml(r.id)}')">✕ رفض</button>`}
+            </td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>`;
+}
+
 // ===== إغلاق رصد الدرجات (تم الانتهاء) لكل خانة: فصل + مادة + مكوّن + أسبوع =====
 function gradeCellKey(cid, subjId, tid, wk) {
   return `${cid}_${subjId || 1}_${tid}_${wk}`;
@@ -1963,7 +2073,11 @@ function renderTeacherGrades() {
       </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
         ${closeRec
-          ? (isProtectedAdmin(U) ? `<button class="btn btn-secondary" onclick="handleReopenGradeCell()">🔓 إعادة الفتح للتعديل</button>` : `<span class="badge badge-green">🔒 مغلق بعد الانتهاء</span>`)
+          ? (isProtectedAdmin(U)
+              ? `<button class="btn btn-secondary" onclick="handleReopenGradeCell()">🔓 إعادة الفتح للتعديل</button>`
+              : `<span class="badge badge-green">🔒 مغلق بعد الانتهاء</span>
+                 <button class="btn btn-secondary" onclick="handleRequestReopen('grades','${escapeHtml(gradeCellKey(state.cid, mySubjId, t.id, wk))}','${escapeHtml(cellTitle)}')">📨 طلب إعادة فتح</button>
+                 ${reopenReqStatusBadge(reopenReqFor('grades', gradeCellKey(state.cid, mySubjId, t.id, wk)))}`)
           : `<button class="btn btn-primary" onclick="handleCloseGradeCell()">✓ تم الانتهاء من الرصد</button>`}
         ${isProtectedAdmin(U) ? `<button class="btn btn-secondary" onclick="handleOpenAllComponentsForClass()">🔓 فتح كل مكوّنات هذا الفصل</button>` : ''}
         ${isProtectedAdmin(U) && !closeRec && Object.keys(DB.gradeClose || {}).length ? `<span class="helper-text">🔒 خانات منتهية أخرى: ${toAr(Object.keys(DB.gradeClose || {}).length)} — قائمة إعادة الفتح بالأسفل</span>` : ''}
@@ -2681,6 +2795,9 @@ function renderRepeatedAbsences() {
 }
 
 function renderAgentHome() {
+  return renderPendingReopenRequests() + renderAgentHomeInner();
+}
+function renderAgentHomeInner() {
   const today = getToday();
   const list = frequentAbsentees();
   const lateClasses = (DB.classes || []).filter(c => !isClassClosed(c.id, today));
@@ -3081,6 +3198,9 @@ function renderManagerDashboard() {
 // 6. شاشات مسؤول النظام (الطلاب + النقل والترقية + الأرشيف + إعادة فتح اليوم)
 // =========================================================================
 function renderAdminStudents() {
+  return renderPendingReopenRequests() + renderAdminStudentsInner();
+}
+function renderAdminStudentsInner() {
   const today = getToday();
   const fullRo = roster(state.cid);
   const startIdx = (state.stuPage - 1) * state.pageSize;
@@ -3432,6 +3552,8 @@ function renderAdminReopenDay() {
     </div>
 
     <div class="${state.msg && state.msg[0] === '!' ? 'error-msg' : 'ok-msg'}">${escapeHtml((state.msg || '').replace(/^!/, ''))}</div>
+
+    ${renderPendingReopenRequests()}
 
     <div class="kpi-card" style="margin-bottom:16px; display:flex; gap:12px; flex-wrap:wrap; align-items:center; justify-content:space-between;">
       <div>
