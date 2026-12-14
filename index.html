@@ -1,16 +1,19 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-  <!-- deploy trigger 20261213-2235 -->
+  <!-- deploy trigger 20261214-qa1 -->
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#12283A">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>نظام «رصد» السحابي — إدارة غياب الطلاب ودرجاتهم</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="shortcut icon" href="favicon.svg">
   <link rel="manifest" href="manifest.json">
   <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261213h">
+  <link rel="stylesheet" href="styles.css?v=20261214a">
 </head>
 <body>
 
@@ -111,20 +114,22 @@
             <div style="font-size: 13px; color: #cfe0e6;" id="sidebar-school-title">إدارة الغياب والدرجات</div>
           </div>
         </div>
-        <button type="button" class="mobile-close-btn" aria-label="إغلاق القائمة" onclick="toggleMobileSidebar(false)">✕</button>
+        <button type="button" class="mobile-close-btn" aria-label="إغلاق القائمة" onclick="toggleMobileSidebar(false)">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
       </div>
 
       <nav class="sidebar-nav" id="sidebar-menu"></nav>
 
       <div style="padding: 16px; border-top: 1px solid rgba(255,255,255,0.12);">
-        <button class="btn btn-secondary" style="width: 100%; font-size: 15px; min-height: 44px;" onclick="logout()">🚪 تسجيل الخروج</button>
+        <button class="btn btn-secondary" style="width: 100%; font-size: 15px; min-height: 44px;" onclick="logout()"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5"/><path d="M5 12h10"/></svg> تسجيل الخروج</button>
       </div>
     </aside>
 
     <main class="main-content">
       <header class="topbar no-print">
         <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
-          <button type="button" class="hamburger-btn" aria-label="فتح القائمة الجانبية" aria-expanded="false" id="hamburger-btn" onclick="toggleMobileSidebar()">☰</button>
+          <button type="button" class="hamburger-btn" aria-label="فتح القائمة الجانبية" aria-expanded="false" id="hamburger-btn" onclick="toggleMobileSidebar()"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
           <div id="breadcrumb" style="font-weight: 700; color: var(--teal-dark); font-size: 17px;">رصد › الرئيسية</div>
           <span id="cloud-sync-badge" class="sync-badge sync-loading">⏳ جارٍ الاتصال بالسحابة...</span>
           <button type="button" id="sync-warn-chip" class="sync-badge sync-conflict" style="display:none; cursor:pointer; border:1px solid #f0c987;" onclick="toggleSaveBanner()" title="تفاصيل الحفظ غير المكتمل">⚠️</button>
@@ -147,8 +152,8 @@
     </main>
   </div>
 
-  <script src="db.js?v=20261213h"></script>
-  <script src="app.js?v=20261213h"></script>
+  <script src="db.js?v=20261214a"></script>
+  <script src="app.js?v=20261214a"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

@@ -957,48 +957,84 @@ function logout(force = false) {
 // =========================================================================
 // 2. التنقل والقائمة الجانبية والقائمة المنسدلة في الترويسة
 // =========================================================================
+// =========================================================================
+// أيقونات SVG مضمّنة بدل الإيموجي (الإيموجي تظهر مربعات فاضية على أجهزة بلا خط إيموجي)
+// =========================================================================
+const ICONS = {
+  home: '<path d="M4 11.5 12 4l8 7.5"/><path d="M6 10.5V20h12v-9.5"/><path d="M10 20v-5h4v5"/>',
+  check: '<circle cx="12" cy="12" r="8.5"/><path d="M8.4 12.4l2.6 2.6 4.6-5.2"/>',
+  camera: '<path d="M4 8h3l1.6-2.2h6.8L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.2"/>',
+  pencil: '<path d="M4 20l1.1-4.1L15 6l3 3-9.9 9.9z"/><path d="M14.4 6.6l3 3"/>',
+  trophy: '<path d="M8 4h8v4.2a4 4 0 0 1-8 0z"/><path d="M8 5H5.2v1.4A3.4 3.4 0 0 0 8.4 10"/><path d="M16 5h2.8v1.4A3.4 3.4 0 0 1 15.6 10"/><path d="M12 12.2V16"/><path d="M9.6 20h4.8l-.6-4h-3.6z"/>',
+  chart: '<path d="M4 20h16"/><path d="M6.5 17.5v-5h3v5z"/><path d="M11 17.5V8h3v9.5z"/><path d="M15.5 17.5V5h3v12.5z"/>',
+  printer: '<path d="M7 8V4h10v4"/><path d="M4.5 8h15v7h-15z"/><path d="M7 15h10v5H7z"/>',
+  lock: '<path d="M5.5 10.5h13V20h-13z"/><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7"/><path d="M12 14.2v2.2"/>',
+  unlock: '<path d="M5.5 10.5h13V20h-13z"/><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 6.6-1.6"/>',
+  folder: '<path d="M4 7h6l2 2h8v10H4z"/>',
+  alert: '<path d="M12 4.5l8.2 14.5H3.8z"/><path d="M12 10.2v4"/><path d="M12 17.1v.1"/>',
+  scale: '<path d="M12 4.5V19"/><path d="M7.5 19h9"/><path d="M5 8.5h14"/><path d="M5 8.5 2.8 14h4.4z"/><path d="M19 8.5 16.8 14h4.4z"/>',
+  trend: '<path d="M4 18l5.5-5.5 3 3L20 8"/><path d="M15.5 8H20v4.5"/>',
+  megaphone: '<path d="M4 10.2v3.6l3 .9v-5.4z"/><path d="M7 9.3l9-3.8v13l-9-3.8z"/><path d="M18 9.4a3 3 0 0 1 0 5.2"/>',
+  cap: '<path d="M3 9.4l9-4 9 4-9 4z"/><path d="M7 11.2V15c0 1.5 2.2 2.6 5 2.6s5-1.1 5-2.6v-3.8"/>',
+  box: '<path d="M4 8h16v11H4z"/><path d="M4 8l2-3.6h12L20 8"/><path d="M9.5 12h5"/>',
+  idcard: '<path d="M3.5 6.5h17v11h-17z"/><circle cx="8.6" cy="11" r="1.9"/><path d="M5.6 15.6c.6-1.4 1.6-2.1 3-2.1s2.4.7 3 2.1"/><path d="M14 10.4h4"/><path d="M14 13.4h4"/>',
+  users: '<circle cx="9.2" cy="9" r="3"/><path d="M3.6 19c.8-2.6 2.9-4 5.6-4s4.8 1.4 5.6 4"/><circle cx="17.2" cy="9.6" r="2.3"/><path d="M16.2 15.1c1.9.3 3.2 1.4 3.8 3.4"/>',
+  school: '<path d="M3 20h18"/><path d="M5.5 20V10L12 6l6.5 4v10"/><path d="M10 20v-5h4v5"/><path d="M12 2.6v1.8"/>',
+  shield: '<path d="M12 3.2l7 2.9v5.4c0 4-3 7-7 8.5-4-1.5-7-4.5-7-8.5V6.1z"/><path d="M9 11.8l2.1 2.1 4-4.2"/>',
+  cloud: '<path d="M7.6 18h9a3.5 3.5 0 0 0 .3-7A5 5 0 0 0 7 9.6 4.2 4.2 0 0 0 7.6 18z"/>',
+  person: '<circle cx="12" cy="7.6" r="3.1"/><path d="M5.6 20c.9-3.6 3.3-5.5 6.4-5.5s5.5 1.9 6.4 5.5"/>',
+  refresh: '<path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4.2v4h-4"/>',
+  logout: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5"/><path d="M5 12h10"/>'
+};
+
+function iconSvg(name, size) {
+  const s = size || 20;
+  const body = ICONS[name] || '';
+  return '<svg viewBox="0 0 24 24" width="' + s + '" height="' + s + '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + body + '</svg>';
+}
+
 const NAV_CONFIG = {
   teacher: [
-    { id: 'home', label: 'الرئيسية', icon: '🏠' },
-    { id: 'daily', label: 'الرصد اليومي والحصص', icon: '✅' },
-    { id: 'qrscan', label: 'رصد سريع بالكود / QR', icon: '📷' },
-    { id: 'grades', label: 'الدرجات', icon: '📝' },
-    { id: 'honors', label: 'الأوائل وشهادات التقدير', icon: '🏆' },
-    { id: 'reports', label: 'التقارير والكشوف', icon: '📊' },
-    { id: 'tpl', label: 'قوالب المخرجات', icon: '🖨️' },
-    { id: 'change_pw', label: 'تغيير كلمة المرور', icon: '🔐' }
+    { id: 'home', label: 'الرئيسية', icon: 'home' },
+    { id: 'daily', label: 'الرصد اليومي والحصص', icon: 'check' },
+    { id: 'qrscan', label: 'رصد سريع بالكود / QR', icon: 'camera' },
+    { id: 'grades', label: 'الدرجات', icon: 'pencil' },
+    { id: 'honors', label: 'الأوائل وشهادات التقدير', icon: 'trophy' },
+    { id: 'reports', label: 'التقارير والكشوف', icon: 'chart' },
+    { id: 'tpl', label: 'قوالب المخرجات', icon: 'printer' },
+    { id: 'change_pw', label: 'تغيير كلمة المرور', icon: 'lock' }
   ],
   agent: [
-    { id: 'home', label: 'الرئيسية والأعذار', icon: '🏠' },
-    { id: 'control', label: 'شيت الكنترول المجمع', icon: '📑' },
-    { id: 'rep', label: 'تقرير الفصل والمرحلة', icon: '📊' },
-    { id: 'rpt', label: 'المتكررون والتدخل المبكر', icon: '⚠️' },
-    { id: 'cfg', label: 'الأوزان وقواعد الرصد', icon: '⚖️' },
-    { id: 'change_pw', label: 'تغيير كلمة المرور', icon: '🔐' }
+    { id: 'home', label: 'الرئيسية والأعذار', icon: 'home' },
+    { id: 'control', label: 'شيت الكنترول المجمع', icon: 'folder' },
+    { id: 'rep', label: 'تقرير الفصل والمرحلة', icon: 'chart' },
+    { id: 'rpt', label: 'المتكررون والتدخل المبكر', icon: 'alert' },
+    { id: 'cfg', label: 'الأوزان وقواعد الرصد', icon: 'scale' },
+    { id: 'change_pw', label: 'تغيير كلمة المرور', icon: 'lock' }
   ],
   manager: [
-    { id: 'home', label: 'لوحة المؤشرات', icon: '📈' },
-    { id: 'control', label: 'شيت الكنترول المجمع', icon: '📑' },
-    { id: 'honors', label: 'الأوائل وشهادات التقدير', icon: '🏆' },
-    { id: 'rep', label: 'تقارير الفصول', icon: '📊' },
-    { id: 'rpt', label: 'المتكررون والتدخل المبكر', icon: '⚠️' },
-    { id: 'notices', label: 'التعميمات الإدارية', icon: '📢' },
-    { id: 'change_pw', label: 'تغيير كلمة المرور', icon: '🔐' }
+    { id: 'home', label: 'لوحة المؤشرات', icon: 'trend' },
+    { id: 'control', label: 'شيت الكنترول المجمع', icon: 'folder' },
+    { id: 'honors', label: 'الأوائل وشهادات التقدير', icon: 'trophy' },
+    { id: 'rep', label: 'تقارير الفصول', icon: 'chart' },
+    { id: 'rpt', label: 'المتكررون والتدخل المبكر', icon: 'alert' },
+    { id: 'notices', label: 'التعميمات الإدارية', icon: 'megaphone' },
+    { id: 'change_pw', label: 'تغيير كلمة المرور', icon: 'lock' }
   ],
   admin: [
-    { id: 'stu', label: 'الفصول والطلاب', icon: '🎓' },
-    { id: 'archive_stu', label: 'أرشيف الطلاب', icon: '📦' },
-    { id: 'qrcards', label: 'بطاقات أولياء الأمور QR', icon: '🪪' },
-    { id: 'staff', label: 'المعلمون والمستخدمون', icon: '👥' },
-    { id: 'grades', label: 'الدرجات وإعادة الفتح', icon: '📝' },
-    { id: 'school', label: 'الفصول والمواد والمدرسة', icon: '🏫' },
-    { id: 'reopen', label: 'إعادة فتح رصد اليوم', icon: '🔓' },
-    { id: 'audit', label: 'سجل العمليات', icon: '🛡️' },
-    { id: 'bak', label: 'الترحيل والنسخ الاحتياطي', icon: '☁️' },
-    { id: 'change_pw', label: 'تغيير كلمة المرور', icon: '🔐' }
+    { id: 'stu', label: 'الفصول والطلاب', icon: 'cap' },
+    { id: 'archive_stu', label: 'أرشيف الطلاب', icon: 'box' },
+    { id: 'qrcards', label: 'بطاقات أولياء الأمور QR', icon: 'idcard' },
+    { id: 'staff', label: 'المعلمون والمستخدمون', icon: 'users' },
+    { id: 'grades', label: 'الدرجات وإعادة الفتح', icon: 'pencil' },
+    { id: 'school', label: 'الفصول والمواد والمدرسة', icon: 'school' },
+    { id: 'reopen', label: 'إعادة فتح رصد اليوم', icon: 'unlock' },
+    { id: 'audit', label: 'سجل العمليات', icon: 'shield' },
+    { id: 'bak', label: 'الترحيل والنسخ الاحتياطي', icon: 'cloud' },
+    { id: 'change_pw', label: 'تغيير كلمة المرور', icon: 'lock' }
   ],
   parent: [
-    { id: 'parent', label: 'ملف الطالب والاستئذان', icon: '👨‍👦' }
+    { id: 'parent', label: 'ملف الطالب والاستئذان', icon: 'person' }
   ]
 };
 
@@ -1103,12 +1139,12 @@ function renderApp() {
 
   document.getElementById('sidebar-menu').innerHTML = items.map(item => `
     <div class="nav-item ${currentView === item.id ? 'active' : ''}" onclick="goView('${item.id}')">
-      <span>${item.icon}</span>
+      <span class="nav-icon">${iconSvg(item.icon)}</span>
       <span>${escapeHtml(item.label)}</span>
     </div>
   `).join('') + `
     <div class="nav-item" style="margin-top:14px; border-top:1px solid rgba(255,255,255,0.1); padding-top:12px;" onclick="pullLatestFromCloud()">
-      <span>🔄</span>
+      <span class="nav-icon">${iconSvg('refresh')}</span>
       <span>تحديث من السحابة</span>
     </div>
   `;
@@ -1117,17 +1153,17 @@ function renderApp() {
   if (ddMenu) {
     ddMenu.innerHTML = items.map(item => `
       <button type="button" role="menuitem" class="dropdown-item" onclick="goView('${item.id}')">
-        <span>${item.icon}</span>
+        <span class="nav-icon">${iconSvg(item.icon, 18)}</span>
         <span>${escapeHtml(item.label)}</span>
       </button>
     `).join('') + `
       <div class="dropdown-divider"></div>
       <button type="button" role="menuitem" class="dropdown-item" onclick="pullLatestFromCloud(); closeHeaderDropdown();">
-        <span>🔄</span>
+        <span class="nav-icon">${iconSvg('refresh', 18)}</span>
         <span>تحديث البيانات</span>
       </button>
       <button type="button" role="menuitem" class="dropdown-item" style="color:var(--red);" onclick="logout()">
-        <span>🚪</span>
+        <span class="nav-icon">${iconSvg('logout', 18)}</span>
         <span>تسجيل الخروج</span>
       </button>
     `;
@@ -1442,7 +1478,7 @@ function renderTeacherDaily() {
     <div class="${state.msg && state.msg[0] === '!' ? 'error-msg' : 'ok-msg'}">${escapeHtml((state.msg || '').replace(/^!/, ''))}</div>
 
     <div class="table-card">
-      <table class="rasd-table">
+      <table class="rasd-table att-table">
         <thead>
           <tr>
             <th style="width:32%;">اسم الطالب</th>
@@ -1458,9 +1494,9 @@ function renderTeacherDaily() {
             const isFocused = !closed && idx === state.focusedRowIdx;
             return `
               <tr class="${v ? '' : 'row-pending'} ${isFocused ? 'row-focused' : ''}" onclick="state.focusedRowIdx=${idx}">
-                <td><strong>${escapeHtml(s.name)}</strong></td>
-                <td>${toAr(getEnr(s.id).seat)}</td>
-                <td>
+                <td data-col="name"><strong>${escapeHtml(s.name)}</strong></td>
+                <td data-col="seat">${toAr(getEnr(s.id).seat)}</td>
+                <td data-col="status">
                   <div class="att-group">
                     ${STATUS_LIST.map(stLabel => `
                       <button type="button" class="att-btn ${v === stLabel ? 'active-' + STATUS_CLASS[stLabel] : ''}"
@@ -1471,9 +1507,9 @@ function renderTeacherDaily() {
                     `).join('')}
                   </div>
                 </td>
-                <td>
+                <td data-col="reason" class="${r && (r.st === 'غائب' || r.st === 'بعذر') ? '' : 'is-empty'}">
                   ${r && (r.st === 'غائب' || r.st === 'بعذر') ? `
-                    <select class="form-control" style="min-height:42px; font-size:15px;" ${closed ? 'disabled' : ''}
+                    <select class="form-control" style="min-height:34px; font-size:14px;" ${closed ? 'disabled' : ''}
                       onchange="handleSetReason(${s.id}, this.value)">
                       <option value="">— اختر السبب ${r.st === 'بعذر' ? '(إلزامي)*' : ''} —</option>
                       ${REASONS_LIST.map(rs => `<option value="${rs}" ${r.reason === rs ? 'selected' : ''}>${rs}</option>`).join('')}
@@ -2089,7 +2125,7 @@ function renderTeacherGrades() {
     <div class="error-msg">${escapeHtml(state.err || '')}</div>
 
     <div class="table-card">
-      <table class="rasd-table">
+      <table class="rasd-table cards-sm">
         <thead>
           <tr>
             <th>اسم الطالب</th>
@@ -2113,12 +2149,12 @@ function renderTeacherGrades() {
                   onchange="handleSaveScore(${s.id}, this.value)">`;
             return `
               <tr class="${t.id != 2 && !a ? 'row-pending' : ''}">
-                <td><strong>${escapeHtml(s.name)}</strong></td>
-                <td>${toAr(getEnr(s.id).seat)}</td>
-                <td>${inp}</td>
-                <td>${toAr(t.max)}</td>
-                <td><strong>${fmtDec(c.tot)}</strong></td>
-                <td>${escapeHtml(c.g)} ${c.incomplete ? statusBadge('ناقص ' + toAr(c.miss), 'amber') : statusBadge('مكتمل', 'green')}</td>
+                <td data-col="name"><strong>${escapeHtml(s.name)}</strong></td>
+                <td data-col="seat">${toAr(getEnr(s.id).seat)}</td>
+                <td data-col="score" data-label="الدرجة">${inp}<span class="card-max">من ${toAr(t.max)}</span></td>
+                <td data-col="max">${toAr(t.max)}</td>
+                <td data-col="avg" data-label="المعدل الفعلي"><strong>${fmtDec(c.tot)}</strong></td>
+                <td data-col="grade" data-label="التقدير">${escapeHtml(c.g)} ${c.incomplete ? statusBadge('ناقص ' + toAr(c.miss), 'amber') : statusBadge('مكتمل', 'green')}</td>
               </tr>
             `;
           }).join('') : '<tr><td colspan="6">لا يوجد طلاب في هذا الفصل بعد.</td></tr>'}

@@ -14,11 +14,12 @@
   --text-muted: #526775;
 }
 
+/* خط عربي أساسي + خطوط احتياطية تدعم الفاصلة العشرية العربية U+066B لو ظهرت في نص قديم */
 * {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
-  font-family: 'Tajawal', 'Segoe UI', Tahoma, sans-serif;
+  font-family: 'Tajawal', 'Noto Sans Arabic', 'Noto Naskh Arabic', 'Segoe UI', Tahoma, Arial, sans-serif;
 }
 
 body {
@@ -265,6 +266,21 @@ label, .field-label {
   transition: background 0.15s;
 }
 .nav-item:hover { background-color: rgba(255, 255, 255, 0.08); }
+
+/* أيقونات SVG بدل الإيموجي */
+.nav-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  color: var(--turquoise);
+}
+.nav-icon svg { width: 20px; height: 20px; display: block; }
+.nav-item.active .nav-icon { color: #ffffff; }
+.dropdown-item .nav-icon { width: 18px; height: 18px; flex-basis: 18px; color: var(--teal-dark); }
+.hamburger-btn svg, .mobile-close-btn svg { display: block; }
 .nav-item.active {
   background-color: var(--teal-dark);
   color: var(--white);
@@ -430,6 +446,14 @@ table.rasd-table td {
   vertical-align: middle;
 }
 table.rasd-table tr:hover { background-color: #f4f9fb; }
+
+/* صفوف الرصد اليومي مضغوطة: ٣٠ طالب بأقل تمرير مع الحفاظ على مساحة لمس معقولة */
+table.att-table th { padding: 8px 10px; font-size: 14px; }
+table.att-table td { padding: 4px 10px; height: auto; font-size: 15.5px; }
+table.att-table .att-group { flex-wrap: nowrap; gap: 5px; }
+table.att-table .att-btn { min-width: 0; flex: 1 1 0; min-height: 36px; padding: 2px 6px; font-size: 14px; }
+table.att-table .form-control { min-height: 34px; padding: 2px 8px; font-size: 14px; }
+.card-max { display: none; }
 
 tr.row-pending td:first-child { border-inline-start: 5px dashed var(--amber); }
 tr.row-focused { background-color: #eaf7f6 !important; outline: 2px solid var(--turquoise); }
@@ -633,6 +657,60 @@ tr.row-focused { background-color: #eaf7f6 !important; outline: 2px solid var(--
   .certificate-box { padding: 20px 16px; }
   .cert-title { font-size: 26px; }
   .cert-student { font-size: 22px; }
+
+  /* الجداول تتحول بطاقات على الموبايل بدل التمرير الأفقي */
+  table.att-table, table.cards-sm { min-width: 0; width: 100%; }
+  table.att-table thead, table.cards-sm thead { display: none; }
+  table.att-table tbody tr, table.cards-sm tbody tr {
+    display: grid;
+    align-items: center;
+    column-gap: 8px;
+    row-gap: 4px;
+    padding: 8px 12px;
+    border-bottom: 1px solid #e4edf1;
+  }
+  table.att-table tbody td, table.cards-sm tbody td {
+    display: block;
+    padding: 0;
+    border: none;
+    height: auto;
+    font-size: 15px;
+  }
+
+  /* الرصد اليومي: الاسم ورقم الجلوس في سطر، أزرار الحالة في سطر كامل، وسبب الغياب عند الحاجة فقط */
+  table.att-table tbody tr { grid-template-columns: minmax(0, 1fr) auto; }
+  table.att-table td[data-col="name"] { grid-column: 1; font-size: 16px; }
+  table.att-table td[data-col="seat"] { grid-column: 2; font-size: 12.5px; color: var(--text-muted); text-align: left; }
+  table.att-table td[data-col="status"] { grid-column: 1 / -1; }
+  table.att-table td[data-col="reason"] { grid-column: 1 / -1; }
+  table.att-table td[data-col="reason"].is-empty { display: none; }
+  table.att-table .att-btn { min-height: 40px; font-size: 14px; }
+  /* مؤشر «لم يُرصد» يبقى على مستوى الصف كله في وضع البطاقات */
+  table.att-table tbody tr.row-pending td:first-child,
+  table.cards-sm tbody tr.row-pending td:first-child { border-inline-start: none; }
+  table.att-table tbody tr.row-pending,
+  table.cards-sm tbody tr.row-pending { border-inline-start: 4px solid var(--amber); }
+
+  /* جدول الدرجات: بطاقة لكل طالب وفيها الدرجة والمعدل والتقدير */
+  table.cards-sm tbody tr { grid-template-columns: minmax(0, 1fr) auto; row-gap: 3px; }
+  table.cards-sm tbody td { display: flex; align-items: center; justify-content: flex-start; gap: 6px; }
+  table.cards-sm tbody td::before {
+    content: attr(data-label);
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--text-muted);
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  table.cards-sm td[data-col="name"] { grid-column: 1; grid-row: 1; font-size: 16.5px; }
+  table.cards-sm td[data-col="seat"] { grid-column: 2; grid-row: 1; font-size: 12.5px; color: var(--text-muted); justify-content: flex-end; }
+  table.cards-sm td[data-col="name"]::before, table.cards-sm td[data-col="seat"]::before { display: none; }
+  table.cards-sm td[data-col="score"] { grid-column: 1; grid-row: 2; }
+  table.cards-sm td[data-col="max"] { display: none; }
+  table.cards-sm .card-max { display: inline; font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+  table.cards-sm td[data-col="avg"] { grid-column: 2; grid-row: 2; justify-content: flex-end; }
+  table.cards-sm td[data-col="grade"] { grid-column: 1 / -1; grid-row: 3; }
+  table.cards-sm .grade-input { width: 88px !important; min-height: 36px !important; }
 }
 
 /* حالة التعارض في المزامنة */

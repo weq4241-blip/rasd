@@ -17,7 +17,13 @@ const MAX_AUDIT_ENTRIES = 120;
 
 const AR_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
 const toAr = x => x === null || x === undefined ? '' : String(x).replace(/\d/g, d => AR_DIGITS[d]);
-const fmtDec = x => toAr((Math.round(x * 10) / 10).toFixed(1)).replace('.', '٫');
+// الفاصلة العشرية: نقطة ASCII عادية (.) وليس الحرف ٫ (U+066B)
+// السبب: خط Tajawal لا يحتوي جليف U+066B فيختفي الحرف ويظهر «٨٤٣» بدل «٨٤.٣»
+const fmtDec = x => {
+  const n = Number(x);
+  if (!isFinite(n)) return '—';
+  return toAr((Math.round(n * 10) / 10).toFixed(1));
+};
 
 // فرض التوقيت الزمني للقاهرة (Africa/Cairo) وحساب التاريخ ديناميكياً عند كل عملية
 function getCairoDateString(dateObj = new Date()) {
@@ -104,6 +110,25 @@ function staffLoginKey(login) {
 }
 
 // بريد الدخول الفعلي: بعد إعادة تعيين كلمة المرور تنتقل الهوية إلى بريد نسخة (login.rN)
+// قراءة loginAuth من القاعدة تحتاج مصادقة، فطلبها قبل الدخول كان يرجع 401 في الكونسول.
+// الحل: نجرب البريد الأساسي أولاً، ولا نقرأ loginAuth إلا لو رفض Firebase البريد الأساسي،
+// ثم نخزّن البريد المحلول محلياً حتى لا يتكرر الطلب على نفس الجهاز.
+const LOGIN_ALIAS_KEY = 'RASD_LOGIN_ALIAS_V1';
+function getCachedLoginAlias(login) {
+  try {
+    const map = JSON.parse(localStorage.getItem(LOGIN_ALIAS_KEY) || '{}');
+    const v = map[staffLoginKey(login)];
+    return (typeof v === 'string' && v.includes('@')) ? v : null;
+  } catch (e) { return null; }
+}
+function setCachedLoginAlias(login, email) {
+  try {
+    const map = JSON.parse(localStorage.getItem(LOGIN_ALIAS_KEY) || '{}');
+    map[staffLoginKey(login)] = email;
+    localStorage.setItem(LOGIN_ALIAS_KEY, JSON.stringify(map));
+  } catch (e) {}
+}
+
 async function resolveStaffEmail(login) {
   const raw = String(login || '').trim();
   if (raw.includes('@')) return staffLoginToEmail(raw);
@@ -150,9 +175,8 @@ async function ensureValidAuthToken() {
   }
 }
 
-// تسجيل دخول الموظفين عبر Firebase Authentication REST API
-async function firebaseSignInStaff(login, password) {
-  const email = await resolveStaffEmail(login);
+// طلب تسجيل دخول واحد إلى Firebase Auth
+async function postStaffSignIn(email, password) {
   const url = `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${FIREBASE_WEB_API_KEY}`;
   const res = await fetch(url, {
     method: 'POST',
@@ -160,9 +184,29 @@ async function firebaseSignInStaff(login, password) {
     body: JSON.stringify({ email, password, returnSecureToken: true })
   });
   const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error && data.error.message ? data.error.message : 'AUTH_FAILED');
+  return { ok: res.ok, code: (data && data.error && data.error.message) || '', data };
+}
+
+// تسجيل دخول الموظفين عبر Firebase Authentication REST API
+async function firebaseSignInStaff(login, password) {
+  const cached = getCachedLoginAlias(login);
+  let email = cached || staffLoginToEmail(login);
+  let attempt = await postStaffSignIn(email, password);
+
+  // بريد غير موجود + لا يوجد بريد مخزّن = الحساب مرتبط ببريد خارجي عبر loginAuth
+  if (!attempt.ok && !cached && attempt.code === 'EMAIL_NOT_FOUND') {
+    const resolved = await resolveStaffEmail(login);
+    if (resolved && resolved !== email) {
+      email = resolved;
+      attempt = await postStaffSignIn(email, password);
+    }
   }
+
+  if (!attempt.ok) {
+    throw new Error(attempt.code || 'AUTH_FAILED');
+  }
+  const data = attempt.data;
+  setCachedLoginAlias(login, email);
   AUTH_SESSION = {
     idToken: data.idToken,
     refreshToken: data.refreshToken || null,
@@ -1659,6 +1703,15 @@ async function initCloudDB() {
         expiresAt: savedSession.expiresAt || 0,
         isAnonymous: !!savedSession.isAnonymous
       };
+      // جلسة محفوظة لكن منتهية: لا نرسل أي طلب بالقاعدة قبل التجديد،
+      // وإلا يرجع 401 في الكونسول قبل تسجيل الدخول
+      const sessionValid = await ensureValidAuthToken();
+      if (!sessionValid) {
+        AUTH_SESSION = { idToken: null, refreshToken: null, uid: null, email: null, expiresAt: 0, isAnonymous: false };
+        await idbClearSession();
+        setSyncStatus('sync-loading', '🔒 بانتظار تسجيل الدخول للاتصال بالسحابة');
+        return;
+      }
     } else {
       setSyncStatus('sync-loading', '🔒 بانتظار تسجيل الدخول للاتصال بالسحابة');
       return;
