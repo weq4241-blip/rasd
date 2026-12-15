@@ -1413,14 +1413,14 @@ function renderSelfChangePasswordView() {
       <h1>🔐 تغيير كلمة المرور</h1>
       <p class="helper-text">
         ${U.mustChangePw
-          ? 'حسابك يستخدم كلمة مرور أولية مؤقتة. يرجى تعيين كلمة مرور شخصية جديدة (١٠ أحرف على الأقل) للمتابعة.'
+          ? 'حسابك يستخدم كلمة مرور أولية مؤقتة. يرجى تعيين كلمة مرور شخصية جديدة (٨ أحرف على الأقل) للمتابعة.'
           : 'يمكنك تحديث كلمة المرور الخاصة بحسابك في أي وقت.'}
       </p>
 
       <div class="kpi-card" style="margin-top:14px;">
         <form onsubmit="handleSelfChangePassword(event)">
           <div class="form-group">
-            <label>كلمة المرور الجديدة (١٠ أحرف فأكثر) <span class="required-star">*</span></label>
+            <label>كلمة المرور الجديدة (٨ أحرف فأكثر) <span class="required-star">*</span></label>
             <input id="self_new_pw" type="password" class="form-control" minlength="10" required placeholder="أدخل كلمة مرور قوية">
           </div>
           <div class="form-group">
@@ -4625,7 +4625,7 @@ function renderAdminStaff() {
           <input id="u_login" class="form-control" dir="ltr" placeholder="mohamed.mahmoud">
         </div>
         <div class="form-group">
-          <label>كلمة المرور الأولية (١٠ أحرف فأكثر) <span class="required-star">*</span></label>
+          <label>كلمة المرور الأولية (٨ أحرف فأكثر) <span class="required-star">*</span></label>
           <input id="u_pw" type="password" class="form-control" placeholder="أدخل كلمة مرور قوية">
         </div>
         <div class="form-group">
