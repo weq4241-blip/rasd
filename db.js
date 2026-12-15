@@ -378,7 +378,9 @@ async function generateSeedDatabase() {
       academicYear: '٢٠٢٦ / ٢٠٢٧',
       timeLockEnabled: false,
       lockStart: '07:00',
-      lockEnd: '15:00'
+      lockEnd: '15:00',
+      dayFlags: {},
+      alerts: {}
     },
     days: [],
     tpl: [
@@ -538,7 +540,9 @@ function generateCleanSchoolDatabase(schoolName, academicYear) {
       academicYear: academicYear || '٢٠٢٦ / ٢٠٢٧',
       timeLockEnabled: false,
       lockStart: '07:00',
-      lockEnd: '15:00'
+      lockEnd: '15:00',
+      dayFlags: {},
+      alerts: {}
     },
     days: [{ date: today }],
     tpl: [

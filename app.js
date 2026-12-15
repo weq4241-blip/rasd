@@ -54,8 +54,8 @@ function escapeHtml(str) {
 }
 
 function validateNewPasswordStrength(pw) {
-  if (!pw || pw.length < 10) {
-    return 'كلمة المرور يجب أن تكون ١٠ أحرف على الأقل';
+  if (!pw || pw.length < 8) {
+    return 'كلمة المرور يجب أن تكون ٨ أحرف على الأقل';
   }
   if (COMMON_WEAK_PASSWORDS.includes(pw.toLowerCase())) {
     return 'كلمة المرور شائعة وضعيفة — اختر كلمة مرور أقوى';
@@ -447,9 +447,25 @@ function missingGradesFor(cid, subjId, tid, wk) {
   return { total: ro.length, missing: missing.length, missingStudents: missing.map(s => s.id) };
 }
 
+// جدول أيام الدراسة (ملف التصميم ٢-ب): لكل تاريخ «هل هو يوم دراسة» و«سبب الإيقاف»، يدخله الوكيل.
+// التعديلات تُحفظ في set/dayFlags حتى لا تُلمس بيانات الأيام المشتركة، وما لم يُعدَّل يبقى يوم دراسة.
+const studyDayFlags = () => (DB.set && DB.set.dayFlags) || {};
+const studyDayFlag = d => studyDayFlags()[d] || null;
+const isStudyDay = d => {
+  const f = studyDayFlag(d);
+  if (f) return Number(f.d) !== 0;
+  return (DB.days || []).some(x => x.date === d);
+};
+const studyDayReason = d => {
+  const f = studyDayFlag(d);
+  return f && f.r ? f.r : '';
+};
+
 const termDays = () => {
   const today = getToday();
-  return Math.max(1, (DB.days || []).filter(d => d.date >= DB.set.termStart && d.date <= today).length);
+  const dates = new Set((DB.days || []).map(d => d.date).filter(Boolean));
+  Object.keys(studyDayFlags()).forEach(d => dates.add(d));
+  return Math.max(1, Array.from(dates).filter(d => d >= DB.set.termStart && d <= today && isStudyDay(d)).length);
 };
 
 const absCount = (sid, f = DB.set.termStart, t = getToday()) =>
@@ -551,6 +567,63 @@ const frequentAbsentees = () => (DB.students || [])
   .map(s => ({ s, p: absPct(s.id), a: absCount(s.id) }))
   .filter(x => x.p > DB.set.limit)
   .sort((a, b) => b.p - a.p);
+
+// =========================================================================
+// إشعار تجاوز حد الغياب (المتطلب و١٣): يُصدر تلقائياً لولي الأمر والوكيل
+// عند تجاوز الطالب حد الغياب المقرر، مرة واحدة لكل طالب في الشهر الدراسي.
+// =========================================================================
+const absenceAlerts = () => Object.values((DB.set && DB.set.alerts) || {}).filter(Boolean)
+  .sort((a, b) => Number(b.at || 0) - Number(a.at || 0));
+const alertCycle = () => (DB.set.academicYear || '') + '|' + getToday().slice(0, 7);
+const alertsForStudent = sid => absenceAlerts().filter(a => a.sid == sid);
+const newAlertsCount = () => absenceAlerts().filter(a => a.cycle === alertCycle()).length;
+
+function issueAbsenceAlerts() {
+  if (!DB || !DB.set) return 0;
+  const limit = Number(DB.set.limit || 15);
+  const today = getToday();
+  const cycle = alertCycle();
+  const existing = absenceAlerts();
+  const patch = {};
+  const created = [];
+  if (!DB.set.alerts) DB.set.alerts = {};
+  (DB.students || []).filter(st => st.st === 'نشط').forEach(st => {
+    const pct = absPct(st.id);
+    if (pct <= limit) return;
+    if (existing.some(a => a.sid == st.id && a.cycle === cycle)) return;
+    const id = 'al' + Date.now().toString(36) + String(st.id);
+    const rec = {
+      id,
+      sid: st.id,
+      date: today,
+      at: Date.now(),
+      pct: Math.round(pct * 10) / 10,
+      abs: absCount(st.id),
+      limit,
+      cycle,
+      by: (U && U.name) || 'النظام',
+      auto: true
+    };
+    patch['set/alerts/' + id] = rec;
+    DB.set.alerts[id] = rec;
+    created.push(rec);
+  });
+  if (!created.length) return 0;
+  const auditPatch = buildAuditPatch('الإشعارات', 'إشعارات تجاوز حد الغياب (ولي الأمر والوكيل)', '—', toAr(created.length) + ' إشعار');
+  queuePatchWrite({ ...patch, ...auditPatch });
+  return created.length;
+}
+
+function handleIssueAbsenceAlertsNow() {
+  try {
+    const n = issueAbsenceAlerts();
+    state.msg = n ? 'صدر ' + toAr(n) + ' إشعار غياب جديد لولي الأمر والوكيل' : 'لا توجد إشعارات مستحقة الآن (كل المتجاوزين صدر لهم إشعار هذا الشهر)';
+    renderApp();
+  } catch (err) {
+    state.msg = '!' + err.message;
+    renderApp();
+  }
+}
 
 function detectAtRiskStudents() {
   const active = (DB.students || []).filter(s => s.st === 'نشط');
@@ -827,8 +900,8 @@ async function handleStaffLogin(e) {
   const errEl = document.getElementById('staff-login-error');
   const btn = document.getElementById('staff-login-btn');
 
-  if (login.length < 4 || login.length > 50 || login.includes(' ')) {
-    errEl.textContent = 'اسم الدخول غير صحيح (من ٤ إلى ٥٠ حرفاً بلا مسافات)';
+  if (login.length < 4 || login.length > 30 || login.includes(' ')) {
+    errEl.textContent = 'اسم الدخول غير صحيح (من ٤ إلى ٣٠ حرفاً بلا مسافات)';
     return;
   }
 
@@ -881,7 +954,7 @@ async function handleStaffLogin(e) {
     if (U.mustChangePw) {
       currentView = 'change_pw';
     } else {
-      currentView = NAV_CONFIG[U.role][0].id;
+      currentView = firstView(U.role);
     }
     state.msg = '';
     state.err = '';
@@ -1062,51 +1135,100 @@ function iconSvg(name, size) {
   return '<svg viewBox="0 0 24 24" width="' + s + '" height="' + s + '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + body + '</svg>';
 }
 
+// القائمة الجانبية: خمسة عناصر ثابتة في كل الشاشات (الرئيسية، الرصد اليومي، الدرجات،
+// التقارير، الإعدادات) ولا يظهر منها للمستخدم إلا ما تسمح به صلاحيته — مطابقة لملف التصميم (٤-أ).
 const NAV_CONFIG = {
   teacher: [
-    { id: 'home', label: 'الرئيسية', icon: 'home' },
-    { id: 'daily', label: 'الرصد اليومي والحصص', icon: 'check' },
-    { id: 'qrscan', label: 'رصد سريع بالكود / QR', icon: 'camera' },
-    { id: 'grades', label: 'الدرجات', icon: 'pencil' },
-    { id: 'honors', label: 'الأوائل وشهادات التقدير', icon: 'trophy' },
-    { id: 'reports', label: 'التقارير والكشوف', icon: 'chart' },
-    { id: 'tpl', label: 'قوالب المخرجات', icon: 'printer' },
-    { id: 'change_pw', label: 'تغيير كلمة المرور', icon: 'lock' }
+    { id: 'g_home', label: 'الرئيسية', icon: 'home', children: [
+      { id: 'home', label: 'الرئيسية' }
+    ] },
+    { id: 'g_daily', label: 'الرصد اليومي', icon: 'check', children: [
+      { id: 'daily', label: 'الرصد اليومي والحصص' },
+      { id: 'qrscan', label: 'رصد سريع بالكود / QR' }
+    ] },
+    { id: 'g_grades', label: 'الدرجات', icon: 'pencil', children: [
+      { id: 'grades', label: 'رصد الدرجات' },
+      { id: 'honors', label: 'الأوائل وشهادات التقدير' }
+    ] },
+    { id: 'g_reports', label: 'التقارير', icon: 'chart', children: [
+      { id: 'reports', label: 'الكشوف والتقارير الرسمية' },
+      { id: 'tpl', label: 'قوالب المخرجات' }
+    ] },
+    { id: 'g_settings', label: 'الإعدادات', icon: 'lock', children: [
+      { id: 'change_pw', label: 'تغيير كلمة المرور' }
+    ] }
   ],
   agent: [
-    { id: 'home', label: 'الرئيسية والأعذار', icon: 'home' },
-    { id: 'control', label: 'شيت الكنترول المجمع', icon: 'folder' },
-    { id: 'rep', label: 'تقرير الفصل والمرحلة', icon: 'chart' },
-    { id: 'rpt', label: 'المتكررون والتدخل المبكر', icon: 'alert' },
-    { id: 'grades', label: 'الدرجات (تعديل)', icon: 'pencil' },
-    { id: 'cfg', label: 'الأوزان وقواعد الرصد', icon: 'scale' },
-    { id: 'change_pw', label: 'تغيير كلمة المرور', icon: 'lock' }
+    { id: 'g_home', label: 'الرئيسية', icon: 'home', children: [
+      { id: 'home', label: 'الرئيسية والأعذار' }
+    ] },
+    { id: 'g_daily', label: 'الرصد اليومي', icon: 'check', children: [
+      { id: 'days', label: 'أيام الدراسة' },
+      { id: 'grades', label: 'الدرجات (تعديل)' }
+    ] },
+    { id: 'g_grades', label: 'الدرجات', icon: 'pencil', children: [
+      { id: 'control', label: 'شيت الكنترول المجمع' }
+    ] },
+    { id: 'g_reports', label: 'التقارير', icon: 'chart', children: [
+      { id: 'rep', label: 'تقرير الفصل والمرحلة' },
+      { id: 'rpt', label: 'المتكررون والتدخل المبكر' }
+    ] },
+    { id: 'g_settings', label: 'الإعدادات', icon: 'lock', children: [
+      { id: 'cfg', label: 'الأوزان وقواعد الرصد' },
+      { id: 'change_pw', label: 'تغيير كلمة المرور' }
+    ] }
   ],
   manager: [
-    { id: 'home', label: 'لوحة المؤشرات', icon: 'trend' },
-    { id: 'control', label: 'شيت الكنترول المجمع', icon: 'folder' },
-    { id: 'honors', label: 'الأوائل وشهادات التقدير', icon: 'trophy' },
-    { id: 'rep', label: 'تقارير الفصول', icon: 'chart' },
-    { id: 'rpt', label: 'المتكررون والتدخل المبكر', icon: 'alert' },
-    { id: 'notices', label: 'التعميمات الإدارية', icon: 'megaphone' },
-    { id: 'change_pw', label: 'تغيير كلمة المرور', icon: 'lock' }
+    { id: 'g_home', label: 'الرئيسية', icon: 'home', children: [
+      { id: 'home', label: 'لوحة المؤشرات' },
+      { id: 'notices', label: 'التعميمات الإدارية' }
+    ] },
+    { id: 'g_daily', label: 'الرصد اليومي', icon: 'check', children: [
+      { id: 'rpt', label: 'المتكررون والتدخل المبكر' }
+    ] },
+    { id: 'g_grades', label: 'الدرجات', icon: 'pencil', children: [
+      { id: 'control', label: 'شيت الكنترول المجمع' },
+      { id: 'honors', label: 'الأوائل وشهادات التقدير' }
+    ] },
+    { id: 'g_reports', label: 'التقارير', icon: 'chart', children: [
+      { id: 'rep', label: 'تقارير الفصول' }
+    ] },
+    { id: 'g_settings', label: 'الإعدادات', icon: 'lock', children: [
+      { id: 'change_pw', label: 'تغيير كلمة المرور' }
+    ] }
   ],
   admin: [
-    { id: 'stu', label: 'الفصول والطلاب', icon: 'cap' },
-    { id: 'archive_stu', label: 'أرشيف الطلاب', icon: 'box' },
-    { id: 'qrcards', label: 'بطاقات أولياء الأمور QR', icon: 'idcard' },
-    { id: 'staff', label: 'المعلمون والمستخدمون', icon: 'users' },
-    { id: 'grades', label: 'الدرجات (عرض فقط) وإعادة الفتح', icon: 'pencil' },
-    { id: 'school', label: 'الفصول والمواد والمدرسة', icon: 'school' },
-    { id: 'reopen', label: 'إعادة فتح رصد اليوم', icon: 'unlock' },
-    { id: 'audit', label: 'سجل العمليات', icon: 'shield' },
-    { id: 'bak', label: 'الترحيل والنسخ الاحتياطي', icon: 'cloud' },
-    { id: 'change_pw', label: 'تغيير كلمة المرور', icon: 'lock' }
+    { id: 'g_home', label: 'الرئيسية', icon: 'home', children: [
+      { id: 'stu', label: 'الفصول والطلاب' }
+    ] },
+    { id: 'g_daily', label: 'الرصد اليومي', icon: 'check', children: [
+      { id: 'reopen', label: 'إعادة فتح رصد اليوم' }
+    ] },
+    { id: 'g_grades', label: 'الدرجات', icon: 'pencil', children: [
+      { id: 'grades', label: 'الدرجات (عرض) وإعادة الفتح' }
+    ] },
+    { id: 'g_reports', label: 'التقارير', icon: 'chart', children: [
+      { id: 'audit', label: 'سجل العمليات' }
+    ] },
+    { id: 'g_settings', label: 'الإعدادات', icon: 'lock', children: [
+      { id: 'staff', label: 'المعلمون والمستخدمون' },
+      { id: 'school', label: 'الفصول والمواد والمدرسة' },
+      { id: 'qrcards', label: 'بطاقات أولياء الأمور QR' },
+      { id: 'archive_stu', label: 'أرشيف الطلاب' },
+      { id: 'bak', label: 'الترحيل والنسخ الاحتياطي' },
+      { id: 'change_pw', label: 'تغيير كلمة المرور' }
+    ] }
   ],
   parent: [
-    { id: 'parent', label: 'ملف الطالب والاستئذان', icon: 'person' }
+    { id: 'g_home', label: 'الرئيسية', icon: 'person', children: [
+      { id: 'parent', label: 'ملف الطالب والاستئذان' }
+    ] }
   ]
 };
+
+const navGroups = role => NAV_CONFIG[role] || NAV_CONFIG.teacher;
+const flatNav = role => navGroups(role).reduce((acc, g) => acc.concat(g.children), []);
+const firstView = role => { const f = flatNav(role); return f.length ? f[0].id : 'home'; };
 
 const ROLE_TITLES = {
   teacher: 'معلم',
@@ -1204,15 +1326,31 @@ function renderApp() {
     currentView = 'change_pw';
   }
   const role = P ? 'parent' : U.role;
-  const items = NAV_CONFIG[role] || [];
-  if (!items.some(i => i.id === currentView)) currentView = items[0].id;
+  const groups = navGroups(role);
+  const items = flatNav(role);
+  if (!items.some(i => i.id === currentView)) currentView = firstView(role);
 
-  document.getElementById('sidebar-menu').innerHTML = items.map(item => `
-    <div class="nav-item ${currentView === item.id ? 'active' : ''}" onclick="goView('${item.id}')">
-      <span class="nav-icon">${iconSvg(item.icon)}</span>
-      <span>${escapeHtml(item.label)}</span>
-    </div>
-  `).join('') + `
+  document.getElementById('sidebar-menu').innerHTML = groups.map(g => {
+    const kids = g.children || [];
+    if (kids.length === 1) {
+      return `
+    <div class="nav-item ${currentView === kids[0].id ? 'active' : ''}" onclick="goView('${kids[0].id}')">
+      <span class="nav-icon">${iconSvg(g.icon)}</span>
+      <span>${escapeHtml(g.label)}</span>
+    </div>`;
+    }
+    return `
+    <div class="nav-group">
+      <div class="nav-group-title">
+        <span class="nav-icon">${iconSvg(g.icon)}</span>
+        <span>${escapeHtml(g.label)}</span>
+      </div>
+      ${kids.map(k => `
+        <div class="nav-item nav-sub ${currentView === k.id ? 'active' : ''}" onclick="goView('${k.id}')">
+          <span>${escapeHtml(k.label)}</span>
+        </div>`).join('')}
+    </div>`;
+  }).join('') + `
     <div class="nav-item" style="margin-top:14px; border-top:1px solid rgba(255,255,255,0.1); padding-top:12px;" onclick="pullLatestFromCloud()">
       <span class="nav-icon">${iconSvg('refresh')}</span>
       <span>تحديث من السحابة</span>
@@ -1255,7 +1393,7 @@ function renderApp() {
 
   const viewsMap = {
     teacher: { home: renderTeacherHome, daily: renderTeacherDaily, qrscan: renderTeacherQRScanner, grades: renderTeacherGrades, honors: renderHonorsAndCertificates, reports: renderTeacherReports, tpl: renderTeacherTemplates },
-    agent: { home: renderAgentHome, grades: renderTeacherGrades, control: renderMasterControlSheet, rep: renderBranchReport, rpt: renderRepeatedAbsences, cfg: renderWeightsConfig },
+    agent: { home: renderAgentHome, days: renderStudyDays, grades: renderTeacherGrades, control: renderMasterControlSheet, rep: renderBranchReport, rpt: renderRepeatedAbsences, cfg: renderWeightsConfig },
     manager: { home: renderManagerDashboard, control: renderMasterControlSheet, honors: renderHonorsAndCertificates, rep: renderBranchReport, rpt: renderRepeatedAbsences, notices: renderManagerNotices },
     admin: { stu: renderAdminStudents, archive_stu: renderAdminArchivedStudents, qrcards: renderAdminQRCards, staff: renderAdminStaff, grades: renderTeacherGrades, school: renderAdminSchoolSettings, reopen: renderAdminReopenDay, audit: renderAdminAudit, bak: renderAdminBackup }
   };
@@ -1322,7 +1460,7 @@ async function handleSelfChangePassword(e) {
       ...auditPatch
     }, true);
     state.msg = '✓ تم تغيير كلمة المرور بنجاح';
-    currentView = NAV_CONFIG[U.role][0].id;
+    currentView = firstView(U.role);
     renderApp();
   } catch (err) {
     state.msg = '!' + (err.message || 'تعذر تغيير كلمة المرور');
@@ -1750,7 +1888,9 @@ function handleCloseAttendance() {
     const closeKey = state.cid + '_' + today;
     DB.closed[closeKey] = true;
     const auditPatch = buildAuditPatch('إغلاق الرصد', 'فصل ' + getCls(state.cid).name + ' (' + today + ')', 'مفتوح', 'مغلق');
-    state.msg = 'تم إغلاق رصد اليوم وتثبيته في السحابة';
+    const issuedAlerts = issueAbsenceAlerts();
+    state.msg = 'تم إغلاق رصد اليوم وتثبيته في السحابة' +
+      (issuedAlerts ? ' — وأُصدر تلقائياً ' + toAr(issuedAlerts) + ' إشعار تجاوز غياب لولي الأمر والوكيل' : '');
     queuePatchWrite({ [`closed/${closeKey}`]: true, ...auditPatch }, true);
     renderApp();
   } catch (err) {
@@ -2457,11 +2597,96 @@ function buildSheetHeader(c, tp, title, subjId = 1) {
   `;
 }
 
+// أعمدة كشف الدرجات الافتراضية — مطابقة لملف التصميم (٢-ي):
+// أربعة أسابيع للمهام التحريرية (٢٠ لكل أسبوع = ٨٠)، المهام الأدائية ١٠، المواظبة والسلوك ٥،
+// الاختبار القصير ٥ = مجموع الشهر ١٠٠، ثم مجموع الأشهر ٣٠٠، ثم التقدير.
+// لا تُنقل أي درجة مسجلة ولا تُحذف: كل عمود يُقرأ من نوع التقييم المسجّل ويُحوَّل نسبياً إلى مقياس العمود.
+const DESIGN_GRADE_COLUMNS = [
+  { k: 'w1', label: 'المهام التحريرية — الأسبوع ١', max: 20, src: 'w1' },
+  { k: 'w2', label: 'المهام التحريرية — الأسبوع ٢', max: 20, src: 'w2' },
+  { k: 'w3', label: 'المهام التحريرية — الأسبوع ٣', max: 20, src: 'w3' },
+  { k: 'w4', label: 'المهام التحريرية — الأسبوع ٤', max: 20, src: 'w4' },
+  { k: 'perf', label: 'المهام الأدائية', max: 10, src: 't3' },
+  { k: 'beh', label: 'المواظبة والسلوك', max: 5, src: 't2' },
+  { k: 'quiz', label: 'الاختبار القصير', max: 5, src: 't4' },
+  { k: 'month', label: 'مجموع الشهر', max: 100, src: 'month' },
+  { k: 'months', label: 'مجموع الأشهر', max: 300, src: 'months' },
+  { k: 'grade', label: 'التقدير', max: 0, src: 'grade' }
+];
+
+const GRADE_COL_SOURCES = [
+  { v: 'w1', t: 'المهام التحريرية — الأسبوع ١ (من التقييم الأسبوعي)' },
+  { v: 'w2', t: 'المهام التحريرية — الأسبوع ٢ (من التقييم الأسبوعي)' },
+  { v: 'w3', t: 'المهام التحريرية — الأسبوع ٣ (من التقييم الأسبوعي)' },
+  { v: 'w4', t: 'المهام التحريرية — الأسبوع ٤ (من التقييم الأسبوعي)' },
+  { v: 't3', t: 'المهام الأدائية (نوع التقييم ٣)' },
+  { v: 't2', t: 'المواظبة والسلوك (نوع التقييم ٢ — مشتقة)' },
+  { v: 't4', t: 'الاختبار القصير (نوع التقييم ٤)' },
+  { v: 't5', t: 'أعمال السنة (نوع التقييم ٥)' },
+  { v: 'month', t: 'مجموع الشهر (محسوب)' },
+  { v: 'months', t: 'مجموع الأشهر (محسوب)' },
+  { v: 'grade', t: 'التقدير (محسوب)' }
+];
+
+const gradeCols = tp => (Array.isArray(tp && tp.cols) && tp.cols.length ? tp.cols : DESIGN_GRADE_COLUMNS);
+const isComputedCol = src => src === 'month' || src === 'months' || src === 'grade';
+
+// قيمة عمود واحد لطالب: تُقرأ من النوع المسجّل ثم تُقاس على عظمى العمود
+function colValueFor(sid, subjId, col) {
+  const types = DB.types || [];
+  const scale = (raw, rawMax) => (rawMax ? (Number(raw) / Number(rawMax)) * Number(col.max || 0) : null);
+  if (col.src === 't2') {
+    const ty = types.find(x => x.id == 2);
+    if (!ty) return null;
+    return scale(attScore(sid), ty.max);
+  }
+  const wm = /^w([1-4])$/.exec(String(col.src || ''));
+  if (wm) {
+    const wk = Number(wm[1]);
+    const ty = types.find(x => x.id == 1);
+    const a = (DB.ass || []).find(x => x.sid == sid && Number(x.subjId || 1) === Number(subjId) && Number(x.t) === 1 && Number(x.wk) === wk && x.sc !== null && x.sc !== undefined && x.sc !== '');
+    if (!a || !ty) return null;
+    return scale(a.sc, ty.max);
+  }
+  const tm = /^t(\d+)$/.exec(String(col.src || ''));
+  if (tm) {
+    const ty = types.find(x => String(x.id) === tm[1]);
+    if (!ty) return null;
+    const entries = (DB.ass || []).filter(a => a.sid == sid && Number(a.subjId || 1) === Number(subjId) && String(a.t) === tm[1] && a.sc !== null && a.sc !== undefined && a.sc !== '');
+    if (!entries.length) return null;
+    const avg = entries.reduce((acc, a) => acc + Number(a.sc), 0) / entries.length;
+    return scale(avg, ty.max);
+  }
+  return null;
+}
+
+// صف الطالب في الكشف: قيم الأعمدة + مجموع الشهر + مجموع الأشهر + التقدير
+function calcSheetRow(sid, subjId, cols) {
+  const vals = {};
+  let sum = 0;
+  let sumMax = 0;
+  cols.forEach(c => {
+    if (isComputedCol(c.src)) return;
+    const v = colValueFor(sid, subjId, c);
+    vals[c.k] = v;
+    sumMax += Number(c.max || 0);
+    if (v !== null && v !== undefined) sum += v;
+  });
+  const pct = sumMax ? (sum / sumMax) * 100 : 0;
+  vals.__month = Math.round(sum * 10) / 10;
+  vals.__monthMax = sumMax;
+  vals.__months = Math.round(sum * 10) / 10;
+  vals.__pct = pct;
+  vals.__grade = getGradeLabel(pct);
+  return vals;
+}
+
 function buildGradesSheetHTML(cid, tp, subjId = 1) {
   let ro = roster(cid);
   if (!ro.length) return '<div class="kpi-card">لا يوجد طلاب في هذا الفصل لعرض الكشف.</div>';
   if (tp.rows > 0) ro = ro.slice(0, tp.rows);
-  const allTotals = ro.map(s => calcStudentTotal(s.id, subjId).tot);
+  const cols = gradeCols(tp);
+  const monthTotals = ro.map(s => calcSheetRow(s.id, subjId, cols).__month);
   let counter = 0;
 
   return chunkArray(ro, tp.pr).map((pageRows, pi, pages) => `
@@ -2474,26 +2699,25 @@ function buildGradesSheetHTML(cid, tp, subjId = 1) {
               <th>م</th>
               <th>اسم الطالب</th>
               <th>رقم الجلوس</th>
-              ${DB.types.map(t => `<th>${escapeHtml(t.name)} (${toAr(getWeight(t.id) ?? 0)})</th>`).join('')}
-              <th>المعدل (١٠٠)</th>
-              <th>التقدير</th>
+              ${cols.map(c => `<th>${escapeHtml(c.label)}<br><small>(${c.src === 'grade' ? 'التقدير' : toAr(c.max)})</small></th>`).join('')}
             </tr>
           </thead>
           <tbody>
             ${pageRows.map(s => {
-              const c = calcStudentTotal(s.id, subjId);
+              const v = calcSheetRow(s.id, subjId, cols);
               counter++;
               return `
                 <tr>
                   <td>${toAr(counter)}</td>
                   <td><strong>${escapeHtml(s.name)}</strong></td>
                   <td>${toAr(getEnr(s.id).seat)}</td>
-                  ${DB.types.map(t => {
-                    const res = calcTypePoints(s.id, t, subjId);
-                    return `<td>${res == null ? '—' : fmtDec(res.pts)}</td>`;
+                  ${cols.map(c => {
+                    if (c.src === 'grade') return `<td>${escapeHtml(v.__grade)}</td>`;
+                    if (c.src === 'month') return `<td><strong>${fmtDec(v.__month)}</strong></td>`;
+                    if (c.src === 'months') return `<td>${fmtDec(v.__months)}</td>`;
+                    const x = v[c.k];
+                    return `<td>${x === null || x === undefined ? '—' : fmtDec(x)}</td>`;
                   }).join('')}
-                  <td><strong>${fmtDec(c.tot)}</strong></td>
-                  <td>${escapeHtml(c.g)}</td>
                 </tr>
               `;
             }).join('')}
@@ -2502,14 +2726,17 @@ function buildGradesSheetHTML(cid, tp, subjId = 1) {
       </div>
       ${pi === pages.length - 1 ? `
         <p style="margin-top:12px; font-weight:700; font-size:14px;">
-          عدد الطلاب: ${toAr(ro.length)} — أعلى درجة: ${fmtDec(Math.max(...allTotals))} —
-          أدنى درجة: ${fmtDec(Math.min(...allTotals))} — متوسط الفصل: ${fmtDec(avgArr(allTotals))}
+          عدد الطلاب: ${toAr(ro.length)} — أعلى درجة: ${fmtDec(Math.max(...monthTotals))} —
+          أدنى درجة: ${fmtDec(Math.min(...monthTotals))} — متوسط الفصل: ${fmtDec(avgArr(monthTotals))}
         </p>
         <div class="sig-row">
           ${tp.foot.split('|').map(sig => `<span>${escapeHtml(sig)}: ........................</span>`).join('')}
         </div>
       ` : `<p class="helper-text">صفحة ${toAr(pi + 1)} من ${toAr(pages.length)}</p>`}
-      <p class="helper-text" style="margin-top:8px;">القالب: ${escapeHtml(tp.name)} — النسخة ${toAr(tp.ver)}</p>
+      <p class="helper-text" style="margin-top:8px;">
+        القالب: ${escapeHtml(tp.name)} — النسخة ${toAr(tp.ver)} | مجموع الأشهر تراكمي على ٣٠٠ (ثلاثة أشهر × ١٠٠).
+        الدرجات المقروءة من أنواع التقييم الخمسة محفوظة كما هي، وكل عمود معروض بمقياس التصميم (التحويل نسبي إلى عظمى العمود).
+      </p>
     </div>
   `).join('');
 }
@@ -2526,7 +2753,7 @@ function buildAttendanceSheetHTML(cid, tp) {
     weeks.push([0, 1, 2, 3, 4, 5].map(i => addDays(start, i)));
   }
   const ds = weeks.flat();
-  const studyDaysCount = ds.filter(d => d <= today && DB.days.some(x => x.date === d)).length;
+  const studyDaysCount = ds.filter(d => d <= today && isStudyDay(d)).length;
   let counter = 0;
 
   return chunkArray(ro, tp.pr).map((pageRows, pi, pages) => `
@@ -2635,7 +2862,7 @@ function renderTeacherTemplates() {
 
   return `
     <h1>قوالب المخرجات</h1>
-    <p class="helper-text">عدّل الأسابيع والصفوف والترويسة والتذييل. كل حفظ يرفع رقم النسخة تلقائياً.</p>
+    <p class="helper-text">يختار المعلم القالب ويضبط الأعمدة وترتيبها وأوزانها وعدد الأسابيع وعدد الصفوف والترويسة والتذييل، ويُحفظ لكل مادة وفصل، وكل حفظ يرفع رقم النسخة تلقائياً (المتطلب و١٥).</p>
 
     <div class="tabs-bar">
       <button class="tab-pill ${ty === 'g' ? 'active' : ''}" onclick="state.tty='g'; state.tid2=0; state.msg=''; renderApp()">قوالب كشف الدرجات</button>
@@ -2669,6 +2896,54 @@ function renderTeacherTemplates() {
         </div>
       </div>
 
+      ${ty === 'g' ? `
+        <h3 style="margin-top:18px;">أعمدة الورقة وترتيبها وأوزانها</h3>
+        <p class="helper-text">ترتيب الأعمدة من اليمين إلى اليسار كما ستُطبع. العمود «المحسوب» لا يُدخل، بل يُحسب من الأعمدة التي قبله.</p>
+        <div class="table-card">
+          <table class="rasd-table">
+            <thead>
+              <tr><th>عنوان العمود</th><th>المصدر</th><th>العظمى</th><th>الترتيب</th><th>حذف</th></tr>
+            </thead>
+            <tbody>
+              ${tplDraftCols(tp).map((c, i) => `
+                <tr>
+                  <td><input id="c_lab_${i}" class="form-control" value="${escapeHtml(c.label)}"></td>
+                  <td>
+                    <select id="c_src_${i}" class="form-control">
+                      ${GRADE_COL_SOURCES.map(o => `<option value="${o.v}" ${o.v === c.src ? 'selected' : ''}>${escapeHtml(o.t)}</option>`).join('')}
+                    </select>
+                  </td>
+                  <td><input id="c_max_${i}" type="number" min="0" max="300" class="form-control" style="width:90px;" value="${c.max}"></td>
+                  <td style="white-space:nowrap;">
+                    <button class="btn btn-secondary btn-sm" onclick="moveTplCol(${i}, -1)" title="لأعلى">▲</button>
+                    <button class="btn btn-secondary btn-sm" onclick="moveTplCol(${i}, 1)" title="لأسفل">▼</button>
+                  </td>
+                  <td><button class="btn btn-secondary btn-sm" onclick="delTplCol(${i})" title="حذف العمود">✕</button></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div style="display:flex; gap:10px; align-items:end; flex-wrap:wrap; margin-bottom:12px;">
+          <div class="form-group" style="margin:0;">
+            <label>عنوان العمود الجديد</label>
+            <input id="c_new_label" class="form-control" placeholder="مثال: الواجب المنزلي">
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label>مصدره</label>
+            <select id="c_new_src" class="form-control">
+              ${GRADE_COL_SOURCES.map(o => `<option value="${o.v}">${escapeHtml(o.t)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label>العظمى</label>
+            <input id="c_new_max" type="number" min="0" max="300" class="form-control" style="width:100px;" value="10">
+          </div>
+          <button class="btn btn-secondary" onclick="addTplCol()">+ إضافة عمود</button>
+          <button class="btn btn-secondary" onclick="resetTplCols(${tp.id})">استعادة أعمدة التصميم</button>
+        </div>
+      ` : ''}
+
       <div class="form-group">
         <label>الترويسة أعلى الورقة</label>
         <input id="t_head" class="form-control" value="${escapeHtml(tp.head)}">
@@ -2684,6 +2959,61 @@ function renderTeacherTemplates() {
   `;
 }
 
+// مسودة أعمدة القالب أثناء التعديل (تُحفظ مع القالب كنسخة جديدة)
+function tplDraftCols(tp) {
+  if (state.tplColsTid != tp.id || !Array.isArray(state.tplCols)) {
+    state.tplColsTid = tp.id;
+    state.tplCols = gradeCols(tp).map(c => ({ ...c }));
+  }
+  return state.tplCols;
+}
+
+// قراءة تعديلات الحقول الظاهرة إلى المسودة قبل أي إعادة رسم
+function syncTplColsFromDOM() {
+  if (!Array.isArray(state.tplCols)) return;
+  state.tplCols.forEach((c, i) => {
+    const lab = document.getElementById('c_lab_' + i);
+    const src = document.getElementById('c_src_' + i);
+    const mx = document.getElementById('c_max_' + i);
+    if (lab) c.label = lab.value.trim() || c.label;
+    if (src) c.src = src.value;
+    if (mx) c.max = Number(mx.value) || 0;
+  });
+}
+
+function moveTplCol(i, dir) {
+  syncTplColsFromDOM();
+  const a = state.tplCols;
+  const j = i + dir;
+  if (!a || j < 0 || j >= a.length) return;
+  const t = a[i]; a[i] = a[j]; a[j] = t;
+  renderApp();
+}
+
+function delTplCol(i) {
+  syncTplColsFromDOM();
+  if (!state.tplCols || state.tplCols.length <= 1) { state.msg = '!لا يمكن حذف كل الأعمدة'; renderApp(); return; }
+  state.tplCols.splice(i, 1);
+  renderApp();
+}
+
+function addTplCol() {
+  syncTplColsFromDOM();
+  const lab = (document.getElementById('c_new_label').value || '').trim();
+  const src = document.getElementById('c_new_src').value;
+  const mx = Number(document.getElementById('c_new_max').value) || 0;
+  const meta = GRADE_COL_SOURCES.find(o => o.v === src);
+  if (!state.tplCols) state.tplCols = [];
+  state.tplCols.push({ k: 'c' + Date.now().toString(36), label: lab || (meta ? meta.t : 'عمود'), src, max: mx });
+  renderApp();
+}
+
+function resetTplCols(id) {
+  state.tplColsTid = id;
+  state.tplCols = DESIGN_GRADE_COLUMNS.map(c => ({ ...c }));
+  renderApp();
+}
+
 async function handleSaveTemplate(id) {
   const o = DB.tpl.find(t => t.id == id);
   const name = document.getElementById('t_name').value.trim();
@@ -2692,14 +3022,19 @@ async function handleSaveTemplate(id) {
   const pr = Number(document.getElementById('t_pr').value);
   const head = document.getElementById('t_head').value.trim();
   const foot = document.getElementById('t_foot').value.trim();
+  syncTplColsFromDOM();
+  const cols = (Array.isArray(state.tplCols) && state.tplColsTid == id)
+    ? state.tplCols.map(c => ({ k: c.k, label: String(c.label || '').trim(), src: c.src, max: Number(c.max) || 0 }))
+    : gradeCols(o).map(c => ({ ...c }));
 
   if (!name) { state.msg = '!اسم القالب مطلوب'; renderApp(); return; }
+  if (o.type === 'g' && !cols.length) { state.msg = '!القالب يحتاج عموداً واحداً على الأقل'; renderApp(); return; }
   if (!(weeks >= 1 && weeks <= 6)) { state.msg = '!عدد الأسابيع من ١ إلى ٦'; renderApp(); return; }
   if (!(rows >= 0 && rows <= 60)) { state.msg = '!عدد الصفوف من ٠ إلى ٦٠'; renderApp(); return; }
   if (!(pr >= 10 && pr <= 40)) { state.msg = '!صفوف الصفحة من ١٠ إلى ٤٠'; renderApp(); return; }
 
   const newId = await allocateCloudSeq(1);
-  const nt = { ...o, id: newId, name, weeks, rows, pr, head, foot, ver: o.ver + 1 };
+  const nt = { ...o, id: newId, name, weeks, rows, pr, head, foot, cols, ver: o.ver + 1 };
   DB.tpl.push(nt);
   state.tid2 = nt.id;
   const auditPatch = buildAuditPatch('قالب مخرجات', nt.name, 'نسخة ' + o.ver, 'نسخة ' + nt.ver);
@@ -2849,7 +3184,43 @@ function renderRepeatedAbsences() {
 
   return `
     <h1>المتابعة الوقائية والانضباطية</h1>
-    <p class="helper-text">تشمل قائمة المتجاوزين لنسبة الغياب (<strong>${toAr(DB.set.limit)}٪</strong>)، ومؤشر التدخل المبكر لتعثر الطلاب. (لا يتم إرسال أي إشعار تلقائي؛ الإرسال يدوي فقط عبر زر واتساب).</p>
+    <p class="helper-text">تشمل قائمة المتجاوزين لنسبة الغياب (<strong>${toAr(DB.set.limit)}٪</strong>)، ومؤشر التدخل المبكر لتعثر الطلاب.
+    النظام <strong>يُصدر إشعاراً تلقائياً</strong> لولي الأمر والوكيل لحظة تجاوز الطالب الحد (عند إغلاق رصد اليوم)، ويظهر في صندوق الإشعارات أدناه،
+    وتُبلَّغ به المدرسة ولي الأمر عبر واتساب بنقرة واحدة (المتطلب و١٣).</p>
+
+    <div class="kpi-card" style="border-inline-start-color:var(--red);">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+        <div>
+          <h2 style="margin:0;">🔔 صندوق الإشعارات الصادرة تلقائياً</h2>
+          <div class="helper-text">إشعارات هذا الشهر: <strong>${toAr(newAlertsCount())}</strong> — إجمالي الإشعارات: <strong>${toAr(absenceAlerts().length)}</strong></div>
+        </div>
+        <button class="btn btn-primary" onclick="handleIssueAbsenceAlertsNow()">إصدار الإشعارات المستحقة الآن</button>
+      </div>
+      <div class="table-card" style="margin-top:12px;">
+        <table class="rasd-table">
+          <thead>
+            <tr><th>تاريخ الإشعار</th><th>الطالب</th><th>الفصل</th><th>أيام الغياب</th><th>النسبة</th><th>الحد</th><th>إبلاغ ولي الأمر</th></tr>
+          </thead>
+          <tbody>
+            ${absenceAlerts().slice(0, 20).map(a => {
+              const st = getStu(a.sid);
+              const en = getEnr(a.sid);
+              return `
+                <tr>
+                  <td>${formatDateAr(a.date)}</td>
+                  <td><strong>${escapeHtml(st ? st.name : '—')}</strong></td>
+                  <td>${en ? 'فصل ' + escapeHtml(toAr(getCls(en.cid).name)) : '—'}</td>
+                  <td>${toAr(a.abs)}</td>
+                  <td style="color:var(--red); font-weight:700;">٪${fmtDec(a.pct)}</td>
+                  <td>٪${toAr(a.limit)}</td>
+                  <td><a href="${buildWhatsAppLinkForStudent(a.sid)}" target="_blank" rel="noopener" class="btn btn-whatsapp btn-sm">💬 واتساب</a></td>
+                </tr>
+              `;
+            }).join('') || '<tr><td colspan="7">لم يصدر أي إشعار بعد — يصدر تلقائياً عند تجاوز طالب لحد الغياب.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+    </div>
 
     ${dropouts.length ? `
       <div class="kpi-card" style="border-inline-start-color:var(--red); background:#fff8f7;">
@@ -2920,6 +3291,146 @@ function renderRepeatedAbsences() {
       </table>
     </div>
   `;
+}
+
+// =========================================================================
+// شاشة أيام الدراسة — يدخلها الوكيل في بداية العام (تاريخ، هل هو يوم دراسة، سبب الإيقاف)
+// =========================================================================
+function renderStudyDays() {
+  const today = getToday();
+  const dates = Array.from(new Set((DB.days || []).map(d => d.date).filter(Boolean).concat(Object.keys(studyDayFlags())))).sort();
+  const ps = 31;
+  const pages = Math.max(1, Math.ceil(dates.length / ps));
+  const page = Math.min(pages, Math.max(1, Number(state.daysPage || 1)));
+  const slice = dates.slice((page - 1) * ps, page * ps);
+  const studyCount = dates.filter(d => d <= today && isStudyDay(d)).length;
+  const stoppedCount = dates.filter(d => !isStudyDay(d)).length;
+
+  return `
+    <h1>أيام الدراسة</h1>
+    <p class="helper-text">جدول أيام الدراسة للفصل الدراسي: لكل تاريخ بيان «هل هو يوم دراسة» و«سبب الإيقاف».
+    كل نسب الحضور والغياب في النظام تُقرأ من هذا الجدول، وأيام الإيقاف لا تُحسب ضمن أيام الدراسة.</p>
+
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="field-label">أيام الدراسة المحتسبة حتى اليوم</div>
+        <div class="kpi-value">${toAr(studyCount)}</div>
+        <div class="helper-text">من بداية الترم ${formatDateAr(DB.set.termStart)}</div>
+      </div>
+      <div class="kpi-card" style="border-inline-start-color:var(--amber);">
+        <div class="field-label">أيام موقوفة (ليست دراسة)</div>
+        <div class="kpi-value">${toAr(stoppedCount)}</div>
+        <div class="helper-text">تُستبعد من كل النسب</div>
+      </div>
+      <div class="kpi-card" style="border-inline-start-color:var(--turquoise);">
+        <div class="field-label">إجمالي الأيام في الجدول</div>
+        <div class="kpi-value">${toAr(dates.length)}</div>
+        <div class="helper-text">منها ${toAr(dates.filter(d => d > today).length)} يوماً قادماً</div>
+      </div>
+    </div>
+
+    <div class="kpi-card" style="display:flex; gap:12px; align-items:end; flex-wrap:wrap;">
+      <div class="form-group" style="margin:0;">
+        <label>إضافة يوم إلى الجدول</label>
+        <input id="sd_new_date" type="date" class="form-control" value="${today}">
+      </div>
+      <button class="btn btn-primary" onclick="handleAddStudyDay()">+ إضافة</button>
+      <button class="btn btn-secondary" onclick="handleGenerateStudyDays()">توليد أيام الترم حتى اليوم</button>
+    </div>
+
+    <div class="ok-msg">${escapeHtml((state.msg || '').replace(/^!/, ''))}</div>
+    <div class="${state.msg && state.msg[0] === '!' ? 'error-msg' : 'ok-msg'}"></div>
+
+    <div class="table-card">
+      <table class="rasd-table">
+        <thead>
+          <tr><th>التاريخ</th><th>اليوم</th><th>هل هو يوم دراسة</th><th>سبب الإيقاف</th><th>حفظ</th></tr>
+        </thead>
+        <tbody>
+          ${slice.map(d => {
+            const dayName = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'][new Date(d + 'T12:00:00+02:00').getDay()];
+            const on = isStudyDay(d);
+            return `
+              <tr class="${on ? '' : 'row-pending'}">
+                <td>${formatDateAr(d)} <span class="helper-text" dir="ltr">${d}</span></td>
+                <td>${dayName}</td>
+                <td>
+                  <select id="sd_day_${d}" class="form-control" style="width:auto; min-height:40px;">
+                    <option value="1" ${on ? 'selected' : ''}>يوم دراسة</option>
+                    <option value="0" ${on ? '' : 'selected'}>إيقاف</option>
+                  </select>
+                </td>
+                <td><input id="sd_reason_${d}" class="form-control" value="${escapeHtml(studyDayReason(d))}" placeholder="مثال: عيد، إجازة رسمية"></td>
+                <td><button class="btn btn-primary btn-sm" onclick="handleSaveStudyDay('${d}')">حفظ</button></td>
+              </tr>
+            `;
+          }).join('') || '<tr><td colspan="5">لا توجد أيام في الجدول بعد — أضف يوماً أو ولّد أيام الترم.</td></tr>'}
+        </tbody>
+      </table>
+    </div>
+    ${renderPaginationControls(dates.length, page, ps, 'daysPage')}
+  `;
+}
+
+async function handleSaveStudyDay(date) {
+  try {
+    if (!U || (U.role !== 'agent' && U.role !== 'admin')) throw new Error('تعديل أيام الدراسة من صلاحية وكيل المرحلة أو مسؤول النظام');
+    const dEl = document.getElementById('sd_day_' + date);
+    const rEl = document.getElementById('sd_reason_' + date);
+    const flag = { d: Number(dEl.value) === 0 ? 0 : 1, r: (rEl.value || '').trim() };
+    if (!DB.set.dayFlags) DB.set.dayFlags = {};
+    DB.set.dayFlags[date] = flag;
+    const auditPatch = buildAuditPatch('أيام الدراسة', date, '—', flag.d ? 'يوم دراسة' : ('إيقاف: ' + (flag.r || '—')));
+    state.msg = 'تم حفظ يوم ' + formatDateAr(date);
+    queuePatchWrite({ [`set/dayFlags/${date}`]: flag, ...auditPatch });
+    renderApp();
+  } catch (err) {
+    state.msg = '!' + err.message;
+    renderApp();
+  }
+}
+
+async function handleAddStudyDay() {
+  try {
+    if (!U || (U.role !== 'agent' && U.role !== 'admin')) throw new Error('إضافة أيام الدراسة من صلاحية وكيل المرحلة أو مسؤول النظام');
+    const d = document.getElementById('sd_new_date').value;
+    if (!d) throw new Error('اختر التاريخ أولاً');
+    if (!DB.set.dayFlags) DB.set.dayFlags = {};
+    DB.set.dayFlags[d] = { d: 1, r: '' };
+    const auditPatch = buildAuditPatch('أيام الدراسة', d, '—', 'إضافة يوم دراسة');
+    state.msg = 'أُضيف يوم ' + formatDateAr(d) + ' كيوم دراسة';
+    queuePatchWrite({ [`set/dayFlags/${d}`]: { d: 1, r: '' }, ...auditPatch });
+    renderApp();
+  } catch (err) {
+    state.msg = '!' + err.message;
+    renderApp();
+  }
+}
+
+async function handleGenerateStudyDays() {
+  try {
+    if (!U || (U.role !== 'agent' && U.role !== 'admin')) throw new Error('توليد أيام الدراسة من صلاحية وكيل المرحلة أو مسؤول النظام');
+    const today = getToday();
+    const patch = {};
+    let n = 0;
+    if (!DB.set.dayFlags) DB.set.dayFlags = {};
+    for (let d = DB.set.termStart; d <= today; d = addDays(d, 1)) {
+      if (new Date(d + 'T12:00:00+02:00').getDay() === 5) continue; // الجمعة إجازة أسبوعية
+      if (studyDayFlag(d)) continue;
+      const flag = { d: 1, r: '' };
+      DB.set.dayFlags[d] = flag;
+      patch[`set/dayFlags/${d}`] = flag;
+      n++;
+    }
+    if (!n) { state.msg = 'الجدول مكتمل بالفعل حتى اليوم'; renderApp(); return; }
+    const auditPatch = buildAuditPatch('أيام الدراسة', 'توليد أيام الترم', '—', toAr(n) + ' يوماً');
+    state.msg = 'تم توليد ' + toAr(n) + ' يوماً دراسياً حتى اليوم';
+    queuePatchWrite({ ...patch, ...auditPatch });
+    renderApp();
+  } catch (err) {
+    state.msg = '!' + err.message;
+    renderApp();
+  }
 }
 
 function renderAgentHome() {
@@ -3258,7 +3769,8 @@ function renderManagerDashboard() {
     d.setDate(1);
     d.setMonth(d.getMonth() - i);
     const ym = ymd(d).slice(0, 7);
-    const sd = (DB.days || []).filter(x => x.date.startsWith(ym)).length;
+    const sd = Array.from(new Set((DB.days || []).map(x => x.date).filter(Boolean).concat(Object.keys(studyDayFlags()))))
+      .filter(d => d.startsWith(ym) && isStudyDay(d)).length;
     if (sd && allActive.length) {
       const a = (DB.rec || []).filter(r => r.date.startsWith(ym) && (r.st === 'غائب' || r.st === 'بعذر')).length;
       mon.push({ l: MONTHS_AR[d.getMonth()], v: a / (allActive.length * sd) * 100 });
@@ -4215,7 +4727,7 @@ async function handleCreateStaffUser() {
     state.msg = '';
 
     if (name.length < 3) { state.msg = '!يرجى كتابة الاسم الكامل للموظف'; renderApp(); return; }
-    if (login.length < 4 || login.length > 50 || login.includes(' ')) { state.msg = '!اسم الدخول يجب أن يكون من ٤ إلى ٥٠ حرفاً بدون مسافات'; renderApp(); return; }
+    if (login.length < 4 || login.length > 30 || login.includes(' ')) { state.msg = '!اسم الدخول يجب أن يكون من ٤ إلى ٣٠ حرفاً بدون مسافات'; renderApp(); return; }
     if (DB.users.some(u => u.login.toLowerCase() === login.toLowerCase())) { state.msg = '!اسم الدخول مستخدم بالفعل — اختر اسماً آخر'; renderApp(); return; }
 
     const weakErr = validateNewPasswordStrength(pw);
@@ -4879,6 +5391,18 @@ function renderParentView() {
         </div>
       </div>
 
+      ${alertsForStudent(s.id).length ? `
+        <div class="kpi-card" style="border-inline-start-color:var(--red); background:#fff8f7;">
+          <h2 style="color:var(--red); margin-top:0;">🔔 إشعار تجاوز حد الغياب</h2>
+          <p style="margin:6px 0;">
+            نحيط سيادتكم علماً بأن غياب الطالب بلغ <strong>${toAr(alertsForStudent(s.id)[0].abs)}</strong> يوماً
+            بنسبة <strong>٪${fmtDec(alertsForStudent(s.id)[0].pct)}</strong>، وهي تتجاوز الحد المقرر
+            (<strong>٪${toAr(alertsForStudent(s.id)[0].limit)}</strong>).
+          </p>
+          <p class="helper-text" style="margin:0;">تاريخ الإشعار: ${formatDateAr(alertsForStudent(s.id)[0].date)} — صادر من إدارة المدرسة تلقائياً عبر نظام «رصد».</p>
+        </div>
+      ` : ''}
+
       <h2>كشف الدرجات التفصيلي حسب المادة</h2>
       <div class="table-card">
         <table class="rasd-table">
@@ -5035,7 +5559,7 @@ async function tryRestoreSession() {
       if (U.role === 'teacher') state.subjFilter = U.subjId || 1;
       const allowed = allowedClassesForUser();
       if (allowed.length && !allowed.some(c => c.id == state.cid)) state.cid = allowed[0].id;
-      currentView = (NAV_CONFIG[U.role] || NAV_CONFIG.teacher)[0].id;
+      currentView = firstView(U.role || 'teacher');
       resetInactivityTimer();
       enterShell();
       return true;
