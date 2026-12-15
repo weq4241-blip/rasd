@@ -1163,7 +1163,7 @@ const NAV_CONFIG = {
   ],
   agent: [
     { id: 'g_home', label: 'الرئيسية', icon: 'home', children: [
-      { id: 'home', label: 'الرئيسية والأعذار' }
+      { id: 'home', label: 'الرئيسية' }
     ] },
     { id: 'g_daily', label: 'الرصد اليومي', icon: 'check', children: [
       { id: 'days', label: 'أيام الدراسة' },
@@ -1224,7 +1224,7 @@ const NAV_CONFIG = {
   ],
   parent: [
     { id: 'g_home', label: 'الرئيسية', icon: 'person', children: [
-      { id: 'parent', label: 'ملف الطالب والاستئذان' }
+      { id: 'parent', label: 'ملف الطالب والغياب والدرجات' }
     ] }
   ]
 };
