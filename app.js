@@ -4991,7 +4991,8 @@ async function handleParentSubmitExcuse() {
     }
 
     DB.excuseReqs = DB.excuseReqs || [];
-    const reqId = await allocateCloudSeq(1);
+    // ولي الأمر لا يستطيع زيادة عدّاد seq في السحابة (مقصور على الموظفين)، فالمعرّف من الوقت يمنع أي تصادم
+    const reqId = Date.now();
     const isAdvance = date > today;
     const reqObj = { id: reqId, sid: P.sid, date, reason, note, status: 'pending', advance: isAdvance, createdAt: Date.now() };
     DB.excuseReqs.push(reqObj);
