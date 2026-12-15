@@ -1421,11 +1421,11 @@ function renderSelfChangePasswordView() {
         <form onsubmit="handleSelfChangePassword(event)">
           <div class="form-group">
             <label>كلمة المرور الجديدة (٨ أحرف فأكثر) <span class="required-star">*</span></label>
-            <input id="self_new_pw" type="password" class="form-control" minlength="10" required placeholder="أدخل كلمة مرور قوية">
+            <input id="self_new_pw" type="password" class="form-control" minlength="8" required placeholder="أدخل كلمة مرور قوية">
           </div>
           <div class="form-group">
             <label>تأكيد كلمة المرور الجديدة <span class="required-star">*</span></label>
-            <input id="self_confirm_pw" type="password" class="form-control" minlength="10" required placeholder="أعد كتابة كلمة المرور">
+            <input id="self_confirm_pw" type="password" class="form-control" minlength="8" required placeholder="أعد كتابة كلمة المرور">
           </div>
           <div class="${state.msg && state.msg[0] === '!' ? 'error-msg' : 'ok-msg'}">${escapeHtml((state.msg || '').replace(/^!/, ''))}</div>
           <button type="submit" class="btn btn-primary" style="width:100%;">حفظ كلمة المرور الجديدة</button>
@@ -3849,8 +3849,17 @@ function renderAdminStudentsInner() {
   const startIdx = (state.stuPage - 1) * state.pageSize;
   const ro = fullRo.slice(startIdx, startIdx + state.pageSize);
   const im = state.imp;
+  const bd = backupDueInfo();
 
   return `
+    ${bd.due ? `
+      <div class="kpi-card no-print" style="border-inline-start-color:var(--red); background:#fff8f7;">
+        <strong>🔔 تنبيه دوري:</strong>
+        ${bd.last ? `آخر نسخة احتياطية كانت بتاريخ ${formatDateAr(bd.last)} (منذ ${toAr(bd.days)} يوماً).` : 'لم تُؤخذ نسخة احتياطية بعد.'}
+        <button class="btn btn-secondary btn-sm" style="margin-inline-start:8px;" onclick="goView('bak')">أخذ نسخة الآن</button>
+      </div>
+    ` : ''}
+
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
       <div>
         <h1>بيانات الطلاب والفصول</h1>
@@ -5193,10 +5202,30 @@ function renderAdminAudit() {
   `;
 }
 
+// التنبيه الدوري بأخذ النسخة الاحتياطية (المتطلب و١١): كل ٣٠ يوماً
+const BACKUP_REMIND_DAYS = 30;
+function backupDueInfo() {
+  const last = (DB.set && DB.set.lastBackupAt) || '';
+  const today = getToday();
+  if (!last) return { due: true, last: '', days: null };
+  const days = Math.floor((new Date(today + 'T00:00:00+02:00') - new Date(last + 'T00:00:00+02:00')) / 86400000);
+  return { due: days >= BACKUP_REMIND_DAYS, last, days };
+}
+
 // الترحيل السنوي وأرشفة الأعوام + النسخ الاحتياطي + تهيئة البيانات الصريحة
 function renderAdminBackup() {
   const archives = (DB.archives || []).filter(ar => ar && ar.year);
+  const bd = backupDueInfo();
   return `
+    <div class="kpi-card" style="border-inline-start-color:${bd.due ? 'var(--red)' : 'var(--green)'};">
+      <h2 style="margin-top:0;">${bd.due ? '🔔 تنبيه دوري: حان موعد النسخة الاحتياطية' : '✅ النسخة الاحتياطية محدثة'}</h2>
+      <p class="helper-text" style="margin:0;">
+        ${bd.last
+          ? `آخر نسخة احتياطية: <strong>${formatDateAr(bd.last)}</strong> (منذ ${toAr(bd.days)} يوماً). النظام يذكّر بأخذ النسخة كل ${toAr(BACKUP_REMIND_DAYS)} يوماً.`
+          : 'لم تُؤخذ نسخة احتياطية بعد على هذا النظام. يُنصح بأخذ نسخة الآن.'}
+      </p>
+    </div>
+
     <h1>الترحيل السنوي والأرشفة والنسخ الاحتياطي</h1>
     <p class="helper-text">إدارة دورة حياة البيانات عبر الأعوام الدراسية المتتالية وحفظ النسخ الاحتياطية.</p>
 
@@ -5294,7 +5323,8 @@ function downloadJSONBackup() {
   a.download = `rasd-cloud-backup-${today}.json`;
   a.click();
   const auditPatch = buildAuditPatch('النسخ الاحتياطي', 'تصدير ملف JSON', '—', a.download);
-  queuePatchWrite(auditPatch);
+  DB.set.lastBackupAt = today;
+  queuePatchWrite({ 'set/lastBackupAt': today, ...auditPatch });
 }
 
 function uploadJSONBackup(e) {
