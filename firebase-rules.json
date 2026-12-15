@@ -1,86 +1,243 @@
 {
   "rules": {
+    ".read": false,
+    ".write": false,
     "rasd_v2": {
-      ".read": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists()",
+      ".read": false,
       ".write": false,
-      "auth": {
+      "staffIndex": {
         ".read": "auth != null",
-        ".write": false
+        "$uid": {
+          ".write": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).child('role').val() === 'admin'",
+          ".validate": "newData.hasChildren(['role', 'id'])"
+        }
+      },
+      "parentIndex": {
+        "$uid": {
+          ".read": "auth != null && auth.uid === $uid",
+          ".write": "auth != null && auth.uid === $uid && !data.exists() && newData.hasChildren(['pid','pkey','sid','codeHash']) && newData.child('pid').isNumber() && newData.child('sid').isNumber() && root.child('rasd_v2').child('parents').child(newData.child('pkey').val()).child('codeHash').val() === newData.child('codeHash').val() && root.child('rasd_v2').child('parents').child(newData.child('pkey').val()).child('id').val() === newData.child('pid').val()",
+          ".validate": "newData.hasChildren(['pid','pkey','sid','codeHash'])"
+        }
+      },
+      "seatIndex": {
+        ".read": "auth != null",
+        ".write": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists()",
+        "$seat": {
+          ".validate": "newData.hasChildren(['sid','pid','pkey'])"
+        }
+      },
+      "enrBySid": {
+        ".read": "auth != null",
+        ".write": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists()",
+        "$sid": {
+          ".validate": "newData.isNumber()"
+        }
       },
       "users": {
-        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).val() === 'admin'"
-      },
-      "subj": {
-        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).val() === 'admin'"
-      },
-      "classes": {
-        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).val() === 'admin'"
-      },
-      "students": {
-        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).val() === 'admin'"
-      },
-      "enr": {
-        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).val() === 'admin'"
+        ".read": "auth != null && root.child('rasd_v2').child('staffIndex').child(auth.uid).exists()",
+        "$key": {
+          ".write": "auth != null && root.child('rasd_v2').child('staffIndex').child(auth.uid).child('role').val() === 'admin' && data.child('login').val() !== 'OMER.MALAH' && newData.child('login').val() !== 'OMER.MALAH'",
+          "pw": {
+            ".write": "auth != null && root.child('rasd_v2').child('staffIndex').child(auth.uid).child('role').val() === 'admin' && data.parent().child('login').val() !== 'OMER.MALAH' && newData.parent().child('login').val() !== 'OMER.MALAH'"
+          },
+          "pwHash": {
+            ".write": "auth != null && root.child('rasd_v2').child('staffIndex').child(auth.uid).child('role').val() === 'admin' && data.parent().child('login').val() !== 'OMER.MALAH' && newData.parent().child('login').val() !== 'OMER.MALAH'"
+          },
+          "pwSalt": {
+            ".write": "auth != null && root.child('rasd_v2').child('staffIndex').child(auth.uid).child('role').val() === 'admin' && data.parent().child('login').val() !== 'OMER.MALAH' && newData.parent().child('login').val() !== 'OMER.MALAH'"
+          },
+          "mustChangePw": {
+            ".write": "auth != null && auth.uid === root.child('rasd_v2').child('users').child($key).child('authUid').val() && newData.val() === false"
+          }
+        }
       },
       "parents": {
-        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).val() === 'admin'"
+        "$pid": {
+          ".read": "auth != null && ((root.child('rasd_v2').child('staffIndex').child(auth.uid).child('role').val() === 'admin' || root.child('rasd_v2').child('staffIndex').child(auth.uid).child('role').val() === 'manager' || root.child('rasd_v2').child('staffIndex').child(auth.uid).child('role').val() === 'agent') || root.child('rasd_v2').child('parentIndex').child(auth.uid).child('pid').val() === data.child('id').val())",
+          ".write": "auth != null && root.child('rasd_v2').child('staffIndex').child(auth.uid).child('role').val() === 'admin'",
+          "name": {
+            ".read": "auth != null && root.child('rasd_v2').child('staffIndex').child(auth.uid).exists()"
+          },
+          "phone": {
+            ".read": "auth != null && ((root.child('rasd_v2').child('staffIndex').child(auth.uid).child('role').val() === 'admin' || root.child('rasd_v2').child('staffIndex').child(auth.uid).child('role').val() === 'manager' || root.child('rasd_v2').child('staffIndex').child(auth.uid).child('role').val() === 'agent') || root.child('rasd_v2').child('parentIndex').child(auth.uid).child('pid').val() === data.child('id').val())"
+          },
+          "salt": {
+            ".read": "auth != null"
+          },
+          "codeHash": {
+            ".read": "auth != null && (root.child('rasd_v2').child('staffIndex').child(auth.uid).child('role').val() === 'admin' || root.child('rasd_v2').child('parentIndex').child(auth.uid).child('pid').val() === data.child('id').val())",
+            ".write": "auth != null && root.child('rasd_v2').child('staffIndex').child(auth.uid).child('role').val() === 'admin'"
+          },
+          "code": {
+            ".read": "auth != null && root.child('rasd_v2').child('staffIndex').child(auth.uid).child('role').val() === 'admin'",
+            ".write": "auth != null && root.child('rasd_v2').child('staffIndex').child(auth.uid).child('role').val() === 'admin'"
+          }
+        },
+        ".read": "auth != null && (root.child('rasd_v2').child('staffIndex').child(auth.uid).child('role').val() === 'admin' || root.child('rasd_v2').child('staffIndex').child(auth.uid).child('role').val() === 'manager' || root.child('rasd_v2').child('staffIndex').child(auth.uid).child('role').val() === 'agent')"
+      },
+      "students": {
+        "$key": {
+          ".read": "auth != null && (root.child('rasd_v2/staffIndex').child(auth.uid).exists() || root.child('rasd_v2/parentIndex').child(auth.uid).child('sid').val() === data.child('id').val())",
+          ".write": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists()"
+        },
+        ".read": "auth != null && (root.child('rasd_v2').child('staffIndex').child(auth.uid).exists() || (query.orderByChild === 'id' && query.equalTo === root.child('rasd_v2').child('parentIndex').child(auth.uid).child('sid').val()))",
+        ".indexOn": [
+          "id"
+        ]
+      },
+      "enr": {
+        ".indexOn": [
+          "sid",
+          "seat"
+        ],
+        ".read": "auth != null && (root.child('rasd_v2/staffIndex').child(auth.uid).exists() || (query.orderByChild === 'sid' && query.equalTo === root.child('rasd_v2/parentIndex').child(auth.uid).child('sid').val()))",
+        ".write": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists()"
       },
       "ps": {
-        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).val() === 'admin'"
-      },
-      "archives": {
-        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).val() === 'admin'"
-      },
-      "tpl": {
-        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).val() === 'admin'"
-      },
-      "days": {
-        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).val() === 'admin'"
-      },
-      "notices": {
-        ".write": "auth != null && (root.child('rasd_v2/auth').child(auth.uid).val() === 'manager' || root.child('rasd_v2/auth').child(auth.uid).val() === 'admin')"
-      },
-      "excuseReqs": {
-        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists()"
-      },
-      "audit": {
-        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists()"
+        ".indexOn": [
+          "sid"
+        ],
+        ".read": "auth != null && (root.child('rasd_v2/staffIndex').child(auth.uid).exists() || (query.orderByChild === 'sid' && query.equalTo === root.child('rasd_v2/parentIndex').child(auth.uid).child('sid').val()))",
+        ".write": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists()"
       },
       "rec": {
-        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists() && root.child('rasd_v2/auth').child(auth.uid).val() != 'parent'"
-      },
-      "periodRec": {
-        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists() && root.child('rasd_v2/auth').child(auth.uid).val() != 'parent'"
-      },
-      "closed": {
-        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists() && root.child('rasd_v2/auth').child(auth.uid).val() != 'parent'"
+        ".indexOn": [
+          "sid"
+        ],
+        ".read": "auth != null && (root.child('rasd_v2/staffIndex').child(auth.uid).exists() || (query.orderByChild === 'sid' && query.equalTo === root.child('rasd_v2/parentIndex').child(auth.uid).child('sid').val()))",
+        "$key": {
+          ".write": "auth != null && root.child('rasd_v2').child('staffIndex').child(auth.uid).exists() && (root.child('rasd_v2').child('staffIndex').child(auth.uid).child('role').val() !== 'teacher' || root.child('rasd_v2').child('staffIndex').child(auth.uid).child('classIds').child((newData.child('cls').exists() ? newData.child('cls').val() : data.child('cls').val())).val() === true)",
+          ".validate": "newData.hasChildren(['sid', 'date', 'st']) || (data.exists() && newData.exists())"
+        }
       },
       "ass": {
-        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists() && root.child('rasd_v2/auth').child(auth.uid).val() != 'parent'"
+        ".indexOn": [
+          "sid"
+        ],
+        ".read": "auth != null && (root.child('rasd_v2/staffIndex').child(auth.uid).exists() || (query.orderByChild === 'sid' && query.equalTo === root.child('rasd_v2/parentIndex').child(auth.uid).child('sid').val()))",
+        "$key": {
+          ".write": "auth != null && root.child('rasd_v2').child('staffIndex').child(auth.uid).exists() && (root.child('rasd_v2').child('staffIndex').child(auth.uid).child('role').val() !== 'teacher' || root.child('rasd_v2').child('staffIndex').child(auth.uid).child('classIds').child((newData.child('cls').exists() ? newData.child('cls').val() : data.child('cls').val())).val() === true)",
+          ".validate": "newData.hasChildren(['sid', 't', 'sc']) || (data.exists() && newData.exists())"
+        }
       },
-      "issued": {
-        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists() && root.child('rasd_v2/auth').child(auth.uid).val() != 'parent'"
+      "excuseReqs": {
+        ".indexOn": [
+          "sid"
+        ],
+        ".read": "auth != null && (root.child('rasd_v2/staffIndex').child(auth.uid).exists() || (query.orderByChild === 'sid' && query.equalTo === root.child('rasd_v2/parentIndex').child(auth.uid).child('sid').val()))",
+        "$key": {
+          ".write": "auth != null && (!data.exists() ? (root.child('rasd_v2/parentIndex').child(auth.uid).child('sid').val() === newData.child('sid').val() && newData.child('status').val() === 'pending') : (root.child('rasd_v2/staffIndex').child(auth.uid).exists() || root.child('rasd_v2/parentIndex').child(auth.uid).child('sid').val() === data.child('sid').val()))",
+          ".validate": "newData.hasChildren(['sid', 'date', 'reason', 'status']) || (data.exists() && newData.exists())"
+        }
+      },
+      "classes": {
+        ".read": "auth != null",
+        ".write": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).child('role').val() === 'admin'"
+      },
+      "subj": {
+        ".read": "auth != null",
+        ".write": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).child('role').val() === 'admin'"
+      },
+      "notices": {
+        ".read": "auth != null",
+        ".write": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists()"
       },
       "types": {
-        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists() && root.child('rasd_v2/auth').child(auth.uid).val() != 'parent'"
+        ".read": "auth != null",
+        ".write": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists()"
       },
       "wts": {
-        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists() && root.child('rasd_v2/auth').child(auth.uid).val() != 'parent'"
+        ".read": "auth != null",
+        ".write": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists()"
       },
       "grades": {
-        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists() && root.child('rasd_v2/auth').child(auth.uid).val() != 'parent'"
+        ".read": "auth != null",
+        ".write": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists()"
       },
-      "rules": {
-        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists() && root.child('rasd_v2/auth').child(auth.uid).val() != 'parent'"
+      "days": {
+        ".read": "auth != null",
+        ".write": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists()"
       },
       "set": {
-        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists() && root.child('rasd_v2/auth').child(auth.uid).val() != 'parent'"
+        ".read": "auth != null",
+        ".write": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists()"
+      },
+      "rules": {
+        ".read": "auth != null",
+        ".write": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists()"
+      },
+      "tpl": {
+        ".read": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists()",
+        ".write": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists()"
+      },
+      "issued": {
+        ".read": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists()",
+        ".write": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists()"
+      },
+      "closed": {
+        ".read": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists()",
+        "$key": {
+          ".write": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists()"
+        }
+      },
+      "audit": {
+        ".read": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists()",
+        "$key": {
+          ".write": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists() && !data.exists() && newData.hasChildren(['t', 'u', 'tb', 'f', 'n'])"
+        }
+      },
+      "auditArchives": {
+        ".read": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists()",
+        ".write": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists()"
+      },
+      "archives": {
+        ".read": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists()",
+        ".write": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists()"
       },
       "seq": {
-        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists() && root.child('rasd_v2/auth').child(auth.uid).val() != 'parent'"
+        ".read": "auth != null",
+        ".write": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists()"
       },
       "rev": {
-        ".write": "auth != null && root.child('rasd_v2/auth').child(auth.uid).exists() && root.child('rasd_v2/auth').child(auth.uid).val() != 'parent'"
+        ".read": "auth != null",
+        ".write": "auth != null && root.child('rasd_v2/staffIndex').child(auth.uid).exists()"
+      },
+      "parentNames": {
+        ".read": "auth != null && root.child('rasd_v2').child('staffIndex').child(auth.uid).exists()",
+        ".write": "auth != null && root.child('rasd_v2').child('staffIndex').child(auth.uid).exists()",
+        "$pid": {
+          ".validate": "newData.isString()"
+        }
+      },
+      "periodRec": {
+        ".indexOn": [
+          "sid"
+        ],
+        ".read": "auth != null && (root.child('rasd_v2').child('staffIndex').child(auth.uid).exists() || (query.orderByChild === 'sid' && query.equalTo === root.child('rasd_v2').child('parentIndex').child(auth.uid).child('sid').val()))",
+        "$key": {
+          ".write": "auth != null && root.child('rasd_v2').child('staffIndex').child(auth.uid).exists()"
+        }
+      },
+      "loginAuth": {
+        ".read": true,
+        "$login": {
+          ".write": "auth != null && root.child('rasd_v2').child('staffIndex').child(auth.uid).child('role').val() === 'admin'",
+          ".validate": "newData.isString()"
+        }
+      },
+      "gradeClose": {
+        ".read": "auth != null && root.child('rasd_v2').child('staffIndex').child(auth.uid).exists()",
+        "$key": {
+          ".write": "auth != null && root.child('rasd_v2').child('staffIndex').child(auth.uid).exists()",
+          ".validate": "!newData.exists() || (newData.hasChildren(['by','login','at','ts']) && newData.child('ts').isNumber())"
+        }
+      },
+      "reopenReqs": {
+        ".read": "auth != null && root.child('rasd_v2').child('staffIndex').child(auth.uid).exists()",
+        "$id": {
+          ".write": "auth != null && root.child('rasd_v2').child('staffIndex').child(auth.uid).exists() && ((!data.exists() && newData.child('status').val() === 'pending') || (data.exists() && (root.child('rasd_v2').child('staffIndex').child(auth.uid).child('role').val() === 'admin' || root.child('rasd_v2').child('staffIndex').child(auth.uid).child('role').val() === 'agent' || (data.child('status').val() === 'pending' && newData.child('status').val() === 'pending'))))",
+          ".validate": "newData.hasChildren(['id','kind','cid','by','status','ts'])"
+        }
       }
     }
   }
