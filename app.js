@@ -481,9 +481,14 @@ const absPct = sid => (absCount(sid) / termDays()) * 100;
 // أيام الغياب بعذر (لا تُحتسب في النسبة ولا في حد التنبيه ولا في خصم المواظبة)
 const excusedDays = (sid, f = DB.set.termStart, t = getToday()) =>
   (DB.rec || []).filter(r => r.sid == sid && r.date >= f && r.date <= t && r.st === 'بعذر').length;
+// قواعد المواظبة محسوبة على أساس ١٠ نقاط، ثم تُحوَّل لنفس النسبة على الدرجة العظمى المعلنة لنوع «المواظبة والسلوك»
+// حتى تبقى النسبة المئوية للطالب كما هي عند تغيير الدرجة العظمى من الإعدادات
 const attScore = sid => {
   const today = getToday();
-  return Math.max(0, 10 - absCount(sid, addDays(today, -29), today) * DB.rules.abs - lateCount(sid, addDays(today, -29)) * DB.rules.late);
+  const raw = Math.max(0, 10 - absCount(sid, addDays(today, -29), today) * DB.rules.abs - lateCount(sid, addDays(today, -29)) * DB.rules.late);
+  const bt = (DB.types || []).find(t => t.id == 2);
+  const bmax = bt && Number(bt.max) > 0 ? Number(bt.max) : 10;
+  return Math.round(raw * (bmax / 10) * 100) / 100;
 };
 
 // الملاحظة ٨: التمييز بين الوزن غير المُعرَّف (null) والصفر (0)
@@ -2421,7 +2426,7 @@ function renderTeacherGrades() {
               ? `<strong>${toAr(attScore(s.id))}</strong> <span class="helper-text">(مشتقة من الغياب)</span>`
               : (!canEditGrades
                   ? `<strong>${a ? toAr(a.sc) : '—'}</strong>`
-                  : `<input type="number" step="1" min="0" max="${t.max}" class="form-control grade-input" data-idx="${s.id}"
+                  : `<input type="number" step="0.25" min="0" max="${t.max}" class="form-control grade-input" data-idx="${s.id}"
                   style="width:105px; min-height:42px;"
                   value="${a ? a.sc : ''}" placeholder="${closeRec ? '—' : 'ناقص'}" ${closeRec ? 'disabled title="تم الانتهاء من الرصد"' : ''}
                   onkeydown="handleGradeKey(event, this)"
@@ -2486,9 +2491,9 @@ function handleSaveScore(sid, val) {
     state.err = '';
 
     if (val === '') return;
-    const x = Number(val);
-    if (!Number.isInteger(x) || x < 0) {
-      state.err = 'الدرجة يجب أن تكون عدداً صحيحاً من صفر إلى ' + toAr(t.max);
+    const x = Math.round(Number(val) * 100) / 100;
+    if (!Number.isFinite(x) || x < 0) {
+      state.err = 'الدرجة يجب أن تكون رقماً من صفر إلى ' + toAr(t.max);
       renderApp();
       return;
     }
