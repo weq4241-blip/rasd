@@ -3457,7 +3457,7 @@ function renderAgentHomeInner() {
 
   return `
     ${renderActiveNoticesBanner()}
-    <h1>متابعة المرحلة وطلبات الأعذار (الوكيل)</h1>
+    <h1>متابعة المرحلة (الوكيل)</h1>
     <div class="kpi-grid">
       <div class="kpi-card" style="border-inline-start-color: var(--red);">
         <div class="field-label">طلاب فوق حد التنبيه</div>
@@ -3468,14 +3468,14 @@ function renderAgentHomeInner() {
         <div class="kpi-value">${toAr(lateClasses.length)}</div>
         <div class="helper-text">${escapeHtml(lateClasses.map(c => 'فصل ' + toAr(c.name)).join('، ') || 'جميع الفصول مرصودة')}</div>
       </div>
-      <div class="kpi-card" style="border-inline-start-color: var(--turquoise);">
+      <div class="hidden-feature kpi-card" style="border-inline-start-color: var(--turquoise);">
         <div class="field-label">طلبات أعذار أولياء الأمور</div>
         <div class="kpi-value">${toAr(pendingExcuses.length)}</div>
         <div class="helper-text">بانتظار الاعتماد</div>
       </div>
     </div>
 
-    <div class="kpi-card">
+    <div class="hidden-feature kpi-card">
       <h2>📩 طلبات أعذار الغياب والاستئذان الواردة من أولياء الأمور</h2>
       <div class="${state.msg && state.msg[0] === '!' ? 'error-msg' : 'ok-msg'}">${escapeHtml((state.msg || '').replace(/^!/, ''))}</div>
       <div class="table-card">
