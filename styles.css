@@ -684,7 +684,7 @@ tr.row-focused { background-color: #eaf7f6 !important; outline: 2px solid var(--
   /* الجداول العادية على شاشة صغيرة: بلا حد أدنى للعرض وحشو أصغر حتى تُقرأ داخل الشاشة */
   table.rasd-table { min-width: 0; }
   table.rasd-table th { font-size: 13px; padding: 8px 8px; }
-  table.rasd-table td { font-size: 14.5px; padding: 7px 8px; height: auto; }
+  table.rasd-table td { font-size: 14.5px; padding: 7px 8px; height: auto; white-space: nowrap; }
   /* تلميح السحب يظهر فقط للجداول الأعرض من الشاشة */
   .scroll-hint { display: block; font-size: 12px; color: var(--text-muted); text-align: center; margin: 4px 0 12px; }
   .att-btn { min-width: 64px; padding: 6px 8px; font-size: 14px; }
