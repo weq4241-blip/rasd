@@ -1021,9 +1021,11 @@ function normalizeCloudDB(raw) {
   normalized.archives = Object.values(raw.archives || {}).filter(Boolean);
   normalized.gradeClose = raw.gradeClose || {};
   normalized.reopenReqs = Object.values(raw.reopenReqs || {}).filter(Boolean);
-  normalized.auditArchives = Object.values(raw.auditArchives || {}).filter(Boolean);
+  // مفتاح Firebase محفوظ على كل سجل تدقيق (_k) لأن معرّف العملية نفسه قد يتكرر في البيانات القديمة،
+  // وهو المرجع الوحيد الذي يضمن أن الأرشفة تشير لكل عملية مرة واحدة بالظبط
+  normalized.auditArchives = Object.entries(raw.auditArchives || {}).filter(([, v]) => v).map(([k, v]) => ({ ...v, _k: k }));
   normalized.ass = Object.values(raw.ass || {}).filter(Boolean);
-  normalized.audit = Object.values(raw.audit || {}).filter(Boolean);
+  normalized.audit = Object.entries(raw.audit || {}).filter(([, v]) => v).map(([k, v]) => ({ ...v, _k: k }));
   normalized.issued = Object.values(raw.issued || {}).filter(Boolean);
   normalized.types = Object.values(raw.types || {}).filter(Boolean);
   normalized.wts = Object.values(raw.wts || {}).filter(Boolean);

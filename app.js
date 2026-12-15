@@ -718,6 +718,9 @@ function buildAuditPatch(tb, f, o, nw) {
 // ===== أرشفة سجل العمليات =====
 // الأرشفة تنظيم للعرض فقط: لا تُحذف ولا تُعدَّل أي عملية أصلية،
 // وكل تشغيل يجمع كل العمليات المؤهلة (الأقدم من نافذة العرض) في دفعة واحدة.
+// هوية العملية في السجل: مفتاح Firebase إن وُجد، وإلا معرّفها القديم
+const auditEntryKey = e => String((e && (e._k || e.id)) || '');
+
 const auditArchiveIndex = () => {
   const ids = new Set();
   const ranges = [];
@@ -736,7 +739,7 @@ function auditArchivePlan() {
   const eligible = all.slice(0, all.length - keep);
   const { ids, ranges } = auditArchiveIndex();
   const fresh = eligible.filter(e =>
-    !ids.has(String(e.id)) && !ranges.some(r => Number(e.t) >= r[0] && Number(e.t) <= r[1]));
+    !ids.has(auditEntryKey(e)) && !ranges.some(r => Number(e.t) >= r[0] && Number(e.t) <= r[1]));
   return { eligible, fresh };
 }
 
@@ -754,7 +757,7 @@ function runAuditArchive(opts) {
       count: fresh.length,
       from: Number(fresh[0].t),
       to: Number(fresh[fresh.length - 1].t),
-      ids: fresh.map(e => String(e.id))
+      ids: fresh.map(auditEntryKey)
     };
     DB.auditArchives = DB.auditArchives || [];
     DB.auditArchives.push(batch);
@@ -5362,10 +5365,11 @@ function renderAdminAudit() {
   const batches = (DB.auditArchives || []).filter(Boolean).slice().sort((a, b) => Number(b.from || 0) - Number(a.from || 0));
   const archivedIdSet = new Set();
   batches.forEach(b => (b.ids || []).forEach(x => archivedIdSet.add(String(x))));
+  const archivedInAudit = allAudit.filter(a => archivedIdSet.has(auditEntryKey(a))).length;
   const plan = auditArchivePlan();
   const activeBatch = state.auditBatch ? batches.find(b => b.id === state.auditBatch) : null;
   const shown = (activeBatch && Array.isArray(activeBatch.ids))
-    ? allAudit.filter(a => activeBatch.ids.indexOf(String(a.id)) > -1)
+    ? allAudit.filter(a => activeBatch.ids.indexOf(auditEntryKey(a)) > -1)
     : allAudit;
   const startIdx = (state.auditPage - 1) * state.pageSize;
   const pagedAudit = shown.slice(startIdx, startIdx + state.pageSize);
@@ -5377,7 +5381,7 @@ function renderAdminAudit() {
     <div class="kpi-card" style="display:flex; gap:18px; flex-wrap:wrap; align-items:center; justify-content:space-between;">
       <div style="display:flex; gap:18px; flex-wrap:wrap;">
         <div><div class="field-label">إجمالي العمليات</div><strong style="font-size:20px;">${toAr(allAudit.length)}</strong></div>
-        <div><div class="field-label">عمليات مؤرشفة</div><strong style="font-size:20px;">${toAr(archivedIdSet.size)}</strong></div>
+        <div><div class="field-label">عمليات مؤرشفة</div><strong style="font-size:20px;">${toAr(archivedInAudit)}</strong></div>
         <div><div class="field-label">عدد الدفعات</div><strong style="font-size:20px;">${toAr(batches.length)}</strong></div>
         <div><div class="field-label">مؤهلة الآن</div><strong style="font-size:20px;">${toAr(plan.fresh.length)}</strong></div>
       </div>
