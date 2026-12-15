@@ -1755,8 +1755,8 @@ function renderTeacherDaily() {
                     `).join('')}
                   </div>
                 </td>
-                <td data-col="reason" class="${r && (r.st === 'غائب' || r.st === 'بعذر') ? '' : 'is-empty'}">
-                  ${r && (r.st === 'غائب' || r.st === 'بعذر') ? `
+                <td data-col="reason" class="${r && r.st === 'بعذر' ? '' : 'is-empty'}">
+                  ${r && r.st === 'بعذر' ? `
                     <select class="form-control" style="min-height:34px; font-size:14px;" ${closed ? 'disabled' : ''}
                       onchange="handleSetReason(${s.id}, this.value)">
                       <option value="">— اختر السبب ${r.st === 'بعذر' ? '(إلزامي)*' : ''} —</option>
