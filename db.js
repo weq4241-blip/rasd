@@ -189,32 +189,38 @@ async function postStaffSignIn(email, password) {
 
 // تسجيل دخول الموظفين عبر Firebase Authentication REST API
 async function firebaseSignInStaff(login, password) {
-  const cached = getCachedLoginAlias(login);
-  let email = cached || staffLoginToEmail(login);
-  let attempt = await postStaffSignIn(email, password);
-
-  // بريد غير موجود + لا يوجد بريد مخزّن = الحساب مرتبط ببريد خارجي
-  if (!attempt.ok && !cached && attempt.code === 'EMAIL_NOT_FOUND') {
-    const resolved = await resolveStaffEmail(login);
-    if (resolved && resolved !== email) {
-      email = resolved;
-      attempt = await postStaffSignIn(email, password);
-    }
+  // نجرب كل الهويات المحتملة لاسم الدخول: البريد المخزّن محلياً، ثم البريد الأساسي،
+  // ثم البريد المسجّل في loginAuth، ثم نسخ .rN (تُنشأ عند إعادة تعيين كلمة المرور).
+  const rawLogin = String(login || '').trim();
+  const isEmail = rawLogin.includes('@');
+  const cached = getCachedLoginAlias(rawLogin);
+  const baseEmail = staffLoginToEmail(rawLogin);
+  const candidates = [];
+  const push = e => { if (e && !candidates.includes(e)) candidates.push(e); };
+  push(cached);
+  push(baseEmail);
+  if (!isEmail) {
+    try {
+      const resolved = await resolveStaffEmail(rawLogin);
+      push(resolved);
+    } catch (e) {}
+    const key = rawLogin.toLowerCase();
+    for (let rev = 1; rev <= 4; rev++) push(`${key}.r${rev}@${STAFF_EMAIL_DOMAIN}`);
   }
 
-  // هويات بديلة .rN@: تُنشأ عند إعادة تعيين كلمة المرور أو عند تعارض البريد الأساسي
-  if (!attempt.ok && !cached && !String(login).includes('@')) {
-    const base = String(login).trim().toLowerCase();
-    for (let rev = 1; rev <= 4 && !attempt.ok; rev++) {
-      const altEmail = `${base}.r${rev}@${STAFF_EMAIL_DOMAIN}`;
-      const alt = await postStaffSignIn(altEmail, password);
-      if (alt.ok) { email = altEmail; attempt = alt; break; }
-      if (alt.code && alt.code !== 'EMAIL_NOT_FOUND' && alt.code !== 'INVALID_LOGIN_CREDENTIALS' && alt.code !== 'INVALID_PASSWORD') break;
-    }
+  let attempt = null;
+  let email = baseEmail;
+  for (const cand of candidates) {
+    const a = await postStaffSignIn(cand, password);
+    if (a.ok) { email = cand; attempt = a; break; }
+    if (!attempt) attempt = a;
+    const code = a.code || '';
+    const retryable = code === '' || code === 'EMAIL_NOT_FOUND' || code === 'INVALID_LOGIN_CREDENTIALS' || code === 'INVALID_PASSWORD' || code === 'INVALID_EMAIL';
+    if (!retryable) { attempt = a; break; }
   }
 
-  if (!attempt.ok) {
-    throw new Error(attempt.code || 'AUTH_FAILED');
+  if (!attempt || !attempt.ok) {
+    throw new Error((attempt && attempt.code) || 'AUTH_FAILED');
   }
   const data = attempt.data;
   setCachedLoginAlias(login, email);
