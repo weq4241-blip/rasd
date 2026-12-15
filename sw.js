@@ -1,4 +1,4 @@
-const CACHE_VERSION = '2026-12-15-v26';
+const CACHE_VERSION = '2026-12-15-v27';
 const CACHE_NAME = `rasd-cloud-${CACHE_VERSION}`;
 const SHELL_ASSETS = [
   './',

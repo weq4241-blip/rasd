@@ -711,31 +711,74 @@ function buildAuditPatch(tb, f, o, nw) {
     tb, f, o: String(o), n: String(nw)
   };
   DB.audit.push(entry);
-
-  if (DB.audit.length > MAX_AUDIT_ENTRIES) {
-    const overflow = DB.audit.splice(0, DB.audit.length - MAX_AUDIT_ENTRIES);
-    DB.auditArchives.push({
-      archivedAt: getToday(),
-      count: overflow.length,
-      from: overflow[0].t,
-      to: overflow[overflow.length - 1].t
-    });
-    // لا تُكتب مجموعة التدقيق كاملة أبداً (القواعد تسمح بالإضافة لكل صف فقط)
-    const archiveId = 'arc_' + Date.now();
-    const archiveMeta = {
-      id: archiveId,
-      archivedAt: getToday(),
-      count: overflow.length,
-      from: overflow[0] ? overflow[0].t : null,
-      to: overflow[overflow.length - 1] ? overflow[overflow.length - 1].t : null
-    };
-    DB.auditArchives.push(archiveMeta);
-    return {
-      [`auditArchives/${archiveId}`]: archiveMeta,
-      [`audit/${entryId}`]: entry
-    };
-  }
+  // الأرشفة لم تعد تُنفَّذ مع كل عملية: تُجمَّع في دفعة واحدة عند تشغيل الأرشفة (انظر runAuditArchive)
   return { [`audit/${entryId}`]: entry };
+}
+
+// ===== أرشفة سجل العمليات =====
+// الأرشفة تنظيم للعرض فقط: لا تُحذف ولا تُعدَّل أي عملية أصلية،
+// وكل تشغيل يجمع كل العمليات المؤهلة (الأقدم من نافذة العرض) في دفعة واحدة.
+const auditArchiveIndex = () => {
+  const ids = new Set();
+  const ranges = [];
+  (DB.auditArchives || []).forEach(b => {
+    if (!b) return;
+    if (Array.isArray(b.ids)) b.ids.forEach(x => ids.add(String(x)));
+    else if (b.from != null && b.to != null) ranges.push([Number(b.from), Number(b.to)]);
+  });
+  return { ids, ranges };
+};
+
+// العمليات المؤهلة = كل ما هو أقدم من آخر MAX_AUDIT_ENTRIES عملية، ولم يُؤرشف من قبل
+function auditArchivePlan() {
+  const all = (DB.audit || []).filter(Boolean).slice().sort((a, b) => Number(a.t) - Number(b.t));
+  const keep = Math.min(MAX_AUDIT_ENTRIES, all.length);
+  const eligible = all.slice(0, all.length - keep);
+  const { ids, ranges } = auditArchiveIndex();
+  const fresh = eligible.filter(e =>
+    !ids.has(String(e.id)) && !ranges.some(r => Number(e.t) >= r[0] && Number(e.t) <= r[1]));
+  return { eligible, fresh };
+}
+
+function runAuditArchive(opts) {
+  const silent = !!(opts && opts.silent);
+  try {
+    const { fresh } = auditArchivePlan();
+    if (!fresh.length) {
+      if (!silent) { state.msg = 'لا توجد عمليات جديدة مؤهلة للأرشفة'; renderApp(); }
+      return null;
+    }
+    const batch = {
+      id: 'arc_' + Date.now(),
+      archivedAt: getToday(),
+      count: fresh.length,
+      from: Number(fresh[0].t),
+      to: Number(fresh[fresh.length - 1].t),
+      ids: fresh.map(e => String(e.id))
+    };
+    DB.auditArchives = DB.auditArchives || [];
+    DB.auditArchives.push(batch);
+    queuePatchWrite({ ['auditArchives/' + batch.id]: batch }, true);
+    if (!silent) {
+      state.msg = 'تمت أرشفة ' + toAr(batch.count) + ' عملية في دفعة واحدة (' + batch.id + ')';
+      renderApp();
+    }
+    return batch;
+  } catch (err) {
+    if (!silent) { state.msg = '!' + err.message; renderApp(); }
+    return null;
+  }
+}
+
+// أرشفة تلقائية مرة واحدة لكل تشغيل للتطبيق (متوقفة على وجود عمليات مؤهلة فعلاً)
+function maybeRunAuditArchiveOnBoot() {
+  try {
+    if (window.__auditArchiveBootDone) return;
+    if (!U || (U.role !== 'admin' && U.role !== 'agent')) return;
+    window.__auditArchiveBootDone = true;
+    if (!auditArchivePlan().fresh.length) return;
+    setTimeout(() => { try { runAuditArchive({ silent: true }); } catch (e) {} }, 1500);
+  } catch (e) {}
 }
 
 // =========================================================================
@@ -5315,13 +5358,67 @@ function handleAddSubject() {
 }
 
 function renderAdminAudit() {
-  const allAudit = (DB.audit || []).slice().reverse();
+  const allAudit = (DB.audit || []).filter(Boolean).slice().sort((a, b) => Number(b.t) - Number(a.t));
+  const batches = (DB.auditArchives || []).filter(Boolean).slice().sort((a, b) => Number(b.from || 0) - Number(a.from || 0));
+  const archivedIdSet = new Set();
+  batches.forEach(b => (b.ids || []).forEach(x => archivedIdSet.add(String(x))));
+  const plan = auditArchivePlan();
+  const activeBatch = state.auditBatch ? batches.find(b => b.id === state.auditBatch) : null;
+  const shown = (activeBatch && Array.isArray(activeBatch.ids))
+    ? allAudit.filter(a => activeBatch.ids.indexOf(String(a.id)) > -1)
+    : allAudit;
   const startIdx = (state.auditPage - 1) * state.pageSize;
-  const pagedAudit = allAudit.slice(startIdx, startIdx + state.pageSize);
+  const pagedAudit = shown.slice(startIdx, startIdx + state.pageSize);
 
   return `
     <h1>سجل العمليات (Audit Log)</h1>
-    <p class="helper-text">يحتفظ المستند السحابي بآخر ${toAr(MAX_AUDIT_ENTRIES)} عملية ويؤرشف الأقدم تلقائياً لتسريع الأداء.</p>
+    <p class="helper-text">آخر ${toAr(MAX_AUDIT_ENTRIES)} عملية تظهر مباشرة، والأقدم يُجمَّع في دفعة أرشيف واحدة عند كل تشغيل.
+    الأرشفة تنظيم للعرض فقط — لا تُحذف ولا تُعدَّل أي عملية، وكل عملية تبقى محفوظة مرة واحدة.</p>
+    <div class="kpi-card" style="display:flex; gap:18px; flex-wrap:wrap; align-items:center; justify-content:space-between;">
+      <div style="display:flex; gap:18px; flex-wrap:wrap;">
+        <div><div class="field-label">إجمالي العمليات</div><strong style="font-size:20px;">${toAr(allAudit.length)}</strong></div>
+        <div><div class="field-label">عمليات مؤرشفة</div><strong style="font-size:20px;">${toAr(archivedIdSet.size)}</strong></div>
+        <div><div class="field-label">عدد الدفعات</div><strong style="font-size:20px;">${toAr(batches.length)}</strong></div>
+        <div><div class="field-label">مؤهلة الآن</div><strong style="font-size:20px;">${toAr(plan.fresh.length)}</strong></div>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="btn btn-primary" onclick="runAuditArchive()" ${plan.fresh.length ? '' : 'disabled'}>🗂️ أرشفة الآن</button>
+        ${activeBatch ? `<button class="btn btn-secondary" onclick="state.auditBatch=null; state.auditPage=1; renderApp()">عرض كل العمليات</button>` : ''}
+      </div>
+    </div>
+    <div class="table-card">
+      <h2 style="margin-bottom:10px;">دفعات الأرشيف</h2>
+      ${batches.length ? `
+      <table class="rasd-table">
+        <thead>
+          <tr>
+            <th>الدفعة</th>
+            <th>تاريخ الأرشفة</th>
+            <th>عدد العمليات</th>
+            <th>من</th>
+            <th>إلى</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          ${batches.map(b => {
+            const hasIds = Array.isArray(b.ids);
+            const fromD = b.from ? new Date(Number(b.from)) : null;
+            const toD = b.to ? new Date(Number(b.to)) : null;
+            return `
+              <tr>
+                <td style="font-size:13px;">${escapeHtml(String(b.id || '—'))}${hasIds ? '' : ' <span class="badge badge-blue">مدى قديم</span>'}</td>
+                <td>${escapeHtml(formatDateAr(b.archivedAt || ''))}</td>
+                <td><strong>${toAr(hasIds ? b.ids.length : (b.count || 0))}</strong></td>
+                <td style="font-size:14px;">${fromD ? toAr(ymd(fromD)) + ' ' + toAr(getCairoTimeHHMM(fromD)) : '—'}</td>
+                <td style="font-size:14px;">${toD ? toAr(ymd(toD)) + ' ' + toAr(getCairoTimeHHMM(toD)) : '—'}</td>
+                <td>${hasIds ? `<button class="btn btn-secondary btn-sm" onclick="state.auditBatch='${escapeHtml(String(b.id))}'; state.auditPage=1; renderApp()">عرض</button>` : '<span class="helper-text">لا يحفظ معرّفات</span>'}</td>
+              </tr>`;
+          }).join('')}
+        </tbody>
+      </table>` : '<p class="helper-text">لا توجد دفعات أرشيف بعد.</p>'}
+    </div>
+    ${activeBatch ? `<p class="helper-text">تعرض الآن عمليات الدفعة: <strong>${escapeHtml(String(activeBatch.id))}</strong> (${toAr(shown.length)} عملية)</p>` : ''}
     <div class="table-card">
       <table class="rasd-table">
         <thead>
@@ -5350,7 +5447,7 @@ function renderAdminAudit() {
           }).join('')}
         </tbody>
       </table>
-      ${renderPaginationControls(allAudit.length, state.auditPage, state.pageSize, 'auditPage')}
+      ${renderPaginationControls(shown.length, state.auditPage, state.pageSize, 'auditPage')}
     </div>
   `;
 }
@@ -5721,6 +5818,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   await initCloudDB();
   await tryRestoreSession();
   updateConnectionAndQueueUI();
+  if (typeof maybeRunAuditArchiveOnBoot === 'function') maybeRunAuditArchiveOnBoot();
 });
 
 // الملاحظة ٢٣: صفحة قديمة مفتوحة تنتقل للنسخة الجديدة تلقائيًا عند تحديث عامل الخدمة
