@@ -751,4 +751,4 @@ tr.row-focused { background-color: #eaf7f6 !important; outline: 2px solid var(--
 .sync-badge.sync-conflict { background: #fdf3e3; color: #b7791f; border: 1px solid #f0c987; }
 
 /* تلميح السحب للجداول العريضة: يظهر على الموبايل فقط وعند الحاجة */
-.scroll-hint { display: none; }
+@media (min-width: 641px) { .scroll-hint { display: none; } }
