@@ -3298,7 +3298,8 @@ function renderRepeatedAbsences() {
 // =========================================================================
 function renderStudyDays() {
   const today = getToday();
-  const dates = Array.from(new Set((DB.days || []).map(d => d.date).filter(Boolean).concat(Object.keys(studyDayFlags())))).sort();
+  const dates = Array.from(new Set((DB.days || []).map(d => d.date).filter(Boolean).concat(Object.keys(studyDayFlags()))))
+    .filter(d => d >= DB.set.termStart).sort().reverse();
   const ps = 31;
   const pages = Math.max(1, Math.ceil(dates.length / ps));
   const page = Math.min(pages, Math.max(1, Number(state.daysPage || 1)));
