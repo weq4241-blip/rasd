@@ -1178,7 +1178,8 @@ const NAV_CONFIG = {
     ] },
     { id: 'g_reports', label: 'التقارير', icon: 'chart', children: [
       { id: 'rep', label: 'تقرير الفصل والمرحلة' },
-      { id: 'rpt', label: 'المتكررون والتدخل المبكر' }
+      { id: 'rpt', label: 'المتكررون والتدخل المبكر' },
+      { id: 'tpl', label: 'قوالب المخرجات (عرض فقط)' }
     ] },
     { id: 'g_settings', label: 'الإعدادات', icon: 'lock', children: [
       { id: 'cfg', label: 'الأوزان وقواعد الرصد' },
@@ -1198,7 +1199,8 @@ const NAV_CONFIG = {
       { id: 'honors', label: 'الأوائل وشهادات التقدير' }
     ] },
     { id: 'g_reports', label: 'التقارير', icon: 'chart', children: [
-      { id: 'rep', label: 'تقارير الفصول' }
+      { id: 'rep', label: 'تقارير الفصول' },
+      { id: 'tpl', label: 'قوالب المخرجات (عرض فقط)' }
     ] },
     { id: 'g_settings', label: 'الإعدادات', icon: 'lock', children: [
       { id: 'change_pw', label: 'تغيير كلمة المرور' }
@@ -1434,8 +1436,8 @@ function renderApp() {
 
   const viewsMap = {
     teacher: { home: renderTeacherHome, daily: renderTeacherDaily, qrscan: renderTeacherQRScanner, grades: renderTeacherGrades, honors: renderHonorsAndCertificates, reports: renderTeacherReports, tpl: renderTeacherTemplates },
-    agent: { home: renderAgentHome, days: renderStudyDays, grades: renderTeacherGrades, control: renderMasterControlSheet, rep: renderBranchReport, rpt: renderRepeatedAbsences, cfg: renderWeightsConfig },
-    manager: { home: renderManagerDashboard, control: renderMasterControlSheet, honors: renderHonorsAndCertificates, rep: renderBranchReport, rpt: renderRepeatedAbsences, notices: renderManagerNotices },
+    agent: { home: renderAgentHome, days: renderStudyDays, grades: renderTeacherGrades, control: renderMasterControlSheet, rep: renderBranchReport, rpt: renderRepeatedAbsences, cfg: renderWeightsConfig, tpl: renderTeacherTemplates },
+    manager: { home: renderManagerDashboard, control: renderMasterControlSheet, honors: renderHonorsAndCertificates, rep: renderBranchReport, rpt: renderRepeatedAbsences, notices: renderManagerNotices, tpl: renderTeacherTemplates },
     admin: { stu: renderAdminStudents, archive_stu: renderAdminArchivedStudents, qrcards: renderAdminQRCards, staff: renderAdminStaff, grades: renderTeacherGrades, school: renderAdminSchoolSettings, reopen: renderAdminReopenDay, audit: renderAdminAudit, bak: renderAdminBackup }
   };
 
@@ -2686,11 +2688,10 @@ const isComputedCol = src => src === 'month' || src === 'months' || src === 'gra
 // قيمة عمود واحد لطالب: تُقرأ من النوع المسجّل ثم تُقاس على عظمى العمود
 function colValueFor(sid, subjId, col) {
   const types = DB.types || [];
-  const scale = (raw, rawMax) => (rawMax ? (Number(raw) / Number(rawMax)) * Number(col.max || 0) : null);
   if (col.src === 't2') {
     const ty = types.find(x => x.id == 2);
     if (!ty) return null;
-    return scale(attScore(sid), ty.max);
+    return attScore(sid);
   }
   const wm = /^w([1-4])$/.exec(String(col.src || ''));
   if (wm) {
@@ -2698,7 +2699,7 @@ function colValueFor(sid, subjId, col) {
     const ty = types.find(x => x.id == 1);
     const a = (DB.ass || []).find(x => x.sid == sid && Number(x.subjId || 1) === Number(subjId) && Number(x.t) === 1 && Number(x.wk) === wk && x.sc !== null && x.sc !== undefined && x.sc !== '');
     if (!a || !ty) return null;
-    return scale(a.sc, ty.max);
+    return Number(a.sc);
   }
   const tm = /^t(\d+)$/.exec(String(col.src || ''));
   if (tm) {
@@ -2707,7 +2708,7 @@ function colValueFor(sid, subjId, col) {
     const entries = (DB.ass || []).filter(a => a.sid == sid && Number(a.subjId || 1) === Number(subjId) && String(a.t) === tm[1] && a.sc !== null && a.sc !== undefined && a.sc !== '');
     if (!entries.length) return null;
     const avg = entries.reduce((acc, a) => acc + Number(a.sc), 0) / entries.length;
-    return scale(avg, ty.max);
+    return Math.round(avg * 10) / 10;
   }
   return null;
 }
@@ -2721,7 +2722,7 @@ function calcSheetRow(sid, subjId, cols) {
     if (isComputedCol(c.src)) return;
     const v = colValueFor(sid, subjId, c);
     vals[c.k] = v;
-    sumMax += Number(c.max || 0);
+    sumMax += Number(colMaxOf(c) || 0);
     if (v !== null && v !== undefined) sum += v;
   });
   const pct = sumMax ? (sum / sumMax) * 100 : 0;
@@ -2751,7 +2752,11 @@ function buildGradesSheetHTML(cid, tp, subjId = 1) {
               <th>م</th>
               <th>اسم الطالب</th>
               <th>رقم الجلوس</th>
-              ${cols.map(c => `<th>${escapeHtml(c.label)}<br><small>(${c.src === 'grade' ? 'التقدير' : toAr(c.max)})</small></th>`).join('')}
+              ${cols.map(c => {
+                const mx = colMaxOf(c);
+                const lbl = c.src === 'grade' ? 'التقدير' : (mx === null ? (c.src === 'months' ? toAr(cols.filter(x => !isComputedCol(x.src)).reduce((a, x) => a + (colMaxOf(x) || 0), 0) * 3) : toAr(cols.filter(x => !isComputedCol(x.src)).reduce((a, x) => a + (colMaxOf(x) || 0), 0))) : toAr(mx));
+                return `<th>${escapeHtml(c.label)}<br><small>(${lbl})</small></th>`;
+              }).join('')}
             </tr>
           </thead>
           <tbody>
@@ -2786,8 +2791,8 @@ function buildGradesSheetHTML(cid, tp, subjId = 1) {
         </div>
       ` : `<p class="helper-text">صفحة ${toAr(pi + 1)} من ${toAr(pages.length)}</p>`}
       <p class="helper-text" style="margin-top:8px;">
-        القالب: ${escapeHtml(tp.name)} — النسخة ${toAr(tp.ver)} | مجموع الأشهر تراكمي على ٣٠٠ (ثلاثة أشهر × ١٠٠).
-        الدرجات المقروءة من أنواع التقييم الخمسة محفوظة كما هي، وكل عمود معروض بمقياس التصميم (التحويل نسبي إلى عظمى العمود).
+        القالب: ${escapeHtml(tp.name)} — النسخة ${toAr(tp.ver)} | مجموع الأشهر تراكمي على ثلاثة أشهر.
+        الدرجة العظمى لكل عمود تُقرأ من إعدادات نوع التقييم، والدرجات معروضة كما سُجّلت بلا أي تحويل.
       </p>
     </div>
   `).join('');
@@ -2860,9 +2865,9 @@ function buildAttendanceSheetHTML(cid, tp) {
 
 function renderTeacherReports() {
   const ty = state.rp === 'a' ? 'a' : 'g';
-  const mySubjId = U.subjId || 1;
-  const tps = DB.tpl.filter(t => t.type === ty);
-  const tp = tps.find(t => t.id == state.tp[ty]) || tps[0];
+  const mySubjId = activeGradeSubjId();
+  const tps = tplsFor(ty, state.cid, mySubjId);
+  const tp = tps.find(t => t.id == state.tp[ty]) || defaultTpl(ty, state.cid, mySubjId) || tps[0];
 
   return `
     <div class="no-print" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
@@ -2897,7 +2902,7 @@ function renderTeacherReports() {
 async function handleIssueReport() {
   const today = getToday();
   const ty = state.rp === 'a' ? 'a' : 'g';
-  const tp = DB.tpl.find(t => t.id == state.tp[ty]) || DB.tpl.find(t => t.type === ty);
+  const tp = DB.tpl.find(t => t.id == state.tp[ty]) || defaultTpl(ty, state.cid, activeGradeSubjId());
   const issId = await allocateCloudSeq(1);
   const item = { id: issId, cid: state.cid, ty, tpl: tp.name, ver: tp.ver, date: today, by: U.name };
   DB.issued.push(item);
@@ -2907,75 +2912,141 @@ async function handleIssueReport() {
   renderApp();
 }
 
+// =========================================================================
+// قوالب المخرجات (و١٥): اختيار القالب، الأعمدة وترتيبها، الأسابيع والصفوف،
+// الترويسة والتذييل، ربط القالب بمادة وفصل، قالب افتراضي لكل نوع، ومعاينة قبل الطباعة.
+// الدرجة العظمى لكل عمود تُقرأ من إعدادات نوع التقييم (الأوزان وقواعد الرصد) ولا تُحرَّر هنا.
+// =========================================================================
+const TYPE_FOR_SRC = src => {
+  if (/^w[1-4]$/.test(String(src || ''))) return 1;
+  const m = /^t(\d+)$/.exec(String(src || ''));
+  return m ? Number(m[1]) : null;
+};
+const typeOfSrc = src => {
+  const id = TYPE_FOR_SRC(src);
+  return id ? (DB.types || []).find(t => Number(t.id) === id) || null : null;
+};
+const colMaxOf = col => {
+  if (!col) return 0;
+  if (col.src === 'grade') return 0;
+  if (col.src === 'month' || col.src === 'months') return null; // محسوبة من الأعمدة
+  const t = typeOfSrc(col.src);
+  return t ? Number(t.max || 0) : 0;
+};
+const isTplReadOnly = () => !!U && (U.role === 'agent' || U.role === 'manager');
+const tplScopeLabel = t => {
+  const subj = t.subjId ? (getSubj(t.subjId) || {}).name : null;
+  const cls = t.cid ? (getCls(t.cid) || {}).name : null;
+  if (!subj && !cls) return 'قالب عام (كل المواد والفصول)';
+  return 'المادة: ' + (subj || 'كل المواد') + ' — الفصل: ' + (cls ? toAr(cls) : 'كل الفصول');
+};
+const tplMatches = (t, cid, subjId) => (!t.cid || Number(t.cid) === Number(cid)) && (!t.subjId || Number(t.subjId) === Number(subjId));
+const tplsFor = (ty, cid, subjId) => (DB.tpl || []).filter(t => t.type === ty && tplMatches(t, cid, subjId));
+const defaultTpl = (ty, cid, subjId) => {
+  const list = tplsFor(ty, cid, subjId);
+  return list.find(t => t.def) || list[0] || (DB.tpl || []).find(t => t.type === ty) || null;
+};
+
 function renderTeacherTemplates() {
   const ty = state.tty || 'g';
-  const tps = DB.tpl.filter(t => t.type === ty);
+  const ro = isTplReadOnly();
+  const tps = (DB.tpl || []).filter(t => t.type === ty);
   const tp = tps.find(t => t.id == state.tid2) || tps[0];
+  if (!tp) return '<div class="kpi-card">لا يوجد قالب من هذا النوع بعد.</div>';
+  const cols = gradeCols(tp);
+  const compMax = cols.filter(c => !isComputedCol(c.src)).reduce((a, c) => a + (colMaxOf(c) || 0), 0);
 
   return `
-    <h1>قوالب المخرجات</h1>
-    <p class="helper-text">يختار المعلم القالب ويضبط الأعمدة وترتيبها وأوزانها وعدد الأسابيع وعدد الصفوف والترويسة والتذييل، ويُحفظ لكل مادة وفصل، وكل حفظ يرفع رقم النسخة تلقائياً (المتطلب و١٥).</p>
+    <h1>قوالب المخرجات ${ro ? '<span class="badge badge-blue">عرض فقط</span>' : ''}</h1>
+    <p class="helper-text">${ro
+      ? 'الوكيل والمدير يقرأان القوالب ولا يعدّلانها. القوالب يحفظها المعلم أو مسؤول النظام.'
+      : 'يختار المعلم القالب ويضبط الأعمدة وترتيبها وعدد الأسابيع وعدد الصفوف والترويسة والتذييل، ويُحفظ لكل مادة وفصل، وكل حفظ يرفع رقم النسخة تلقائياً (المتطلب و١٥). الدرجة العظمى لكل عمود تُقرأ من إعدادات نوع التقييم ولا تُحرَّر هنا.'}</p>
 
     <div class="tabs-bar">
-      <button class="tab-pill ${ty === 'g' ? 'active' : ''}" onclick="state.tty='g'; state.tid2=0; state.msg=''; renderApp()">قوالب كشف الدرجات</button>
-      <button class="tab-pill ${ty === 'a' ? 'active' : ''}" onclick="state.tty='a'; state.tid2=0; state.msg=''; renderApp()">قوالب سجل الغياب</button>
+      <button class="tab-pill ${ty === 'g' ? 'active' : ''}" onclick="state.tty='g'; state.tid2=0; state.msg=''; state.previewTid=null; renderApp()">قوالب كشف الدرجات</button>
+      <button class="tab-pill ${ty === 'a' ? 'active' : ''}" onclick="state.tty='a'; state.tid2=0; state.msg=''; state.previewTid=null; renderApp()">قوالب سجل الغياب</button>
     </div>
 
     <div class="kpi-card">
       <div class="form-group">
-        <label>اختر القالب للتعديل:</label>
-        <select class="form-control" onchange="state.tid2=Number(this.value); state.msg=''; renderApp()">
-          ${tps.map(t => `<option value="${t.id}" ${t.id == tp.id ? 'selected' : ''}>${escapeHtml(t.name)} — نسخة ${toAr(t.ver)}</option>`).join('')}
+        <label>اختر القالب ${ro ? 'للعرض' : 'للتعديل'}:</label>
+        <select class="form-control" onchange="state.tid2=Number(this.value); state.msg=''; state.previewTid=null; renderApp()">
+          ${tps.map(t => `<option value="${t.id}" ${t.id == tp.id ? 'selected' : ''}>${escapeHtml(t.name)} — نسخة ${toAr(t.ver)}${t.def ? ' ★ افتراضي' : ''}</option>`).join('')}
         </select>
+        <div class="helper-text">${escapeHtml(tplScopeLabel(tp))}${tp.def ? ' — القالب الافتراضي لهذا النوع' : ''}</div>
       </div>
 
       <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:12px;">
         <div class="form-group">
           <label>اسم القالب</label>
-          <input id="t_name" class="form-control" value="${escapeHtml(tp.name)}">
+          ${ro ? `<div class="form-control" style="background:#f4f9fb;">${escapeHtml(tp.name)}</div>` : `<input id="t_name" class="form-control" value="${escapeHtml(tp.name)}">`}
         </div>
         <div class="form-group">
           <label>عدد الأسابيع (١–٦)</label>
-          <input id="t_weeks" type="number" class="form-control" value="${tp.weeks}">
+          ${ro ? `<div class="form-control" style="background:#f4f9fb;">${toAr(tp.weeks)}</div>` : `<input id="t_weeks" type="number" class="form-control" value="${tp.weeks}">`}
         </div>
         <div class="form-group">
           <label>عدد الصفوف (٠ = كل طلاب الفصل)</label>
-          <input id="t_rows" type="number" class="form-control" value="${tp.rows}">
+          ${ro ? `<div class="form-control" style="background:#f4f9fb;">${toAr(tp.rows)}</div>` : `<input id="t_rows" type="number" class="form-control" value="${tp.rows}">`}
         </div>
         <div class="form-group">
           <label>صفوف الصفحة (١٠–٤٠)</label>
-          <input id="t_pr" type="number" class="form-control" value="${tp.pr}">
+          ${ro ? `<div class="form-control" style="background:#f4f9fb;">${toAr(tp.pr)}</div>` : `<input id="t_pr" type="number" class="form-control" value="${tp.pr}">`}
+        </div>
+        <div class="form-group">
+          <label>المادة المرتبطة</label>
+          ${ro
+            ? `<div class="form-control" style="background:#f4f9fb;">${escapeHtml(tp.subjId ? (getSubj(tp.subjId) || {}).name : 'كل المواد')}</div>`
+            : `<select id="t_subj" class="form-control">
+                 <option value="">كل المواد (عام)</option>
+                 ${(DB.subj || []).map(sb => `<option value="${sb.id}" ${Number(tp.subjId) === Number(sb.id) ? 'selected' : ''}>${escapeHtml(sb.name)}</option>`).join('')}
+               </select>`}
+        </div>
+        <div class="form-group">
+          <label>الفصل المرتبط</label>
+          ${ro
+            ? `<div class="form-control" style="background:#f4f9fb;">${escapeHtml(tp.cid ? toAr((getCls(tp.cid) || {}).name || '') : 'كل الفصول')}</div>`
+            : `<select id="t_cid" class="form-control">
+                 <option value="">كل الفصول (عام)</option>
+                 ${(DB.classes || []).map(c => `<option value="${c.id}" ${Number(tp.cid) === Number(c.id) ? 'selected' : ''}>فصل ${escapeHtml(toAr(c.name))}</option>`).join('')}
+               </select>`}
         </div>
       </div>
 
       ${ty === 'g' ? `
         <h3 style="margin-top:18px;">أعمدة الورقة وترتيبها وأوزانها</h3>
-        <p class="helper-text">ترتيب الأعمدة من اليمين إلى اليسار كما ستُطبع. العمود «المحسوب» لا يُدخل، بل يُحسب من الأعمدة التي قبله.</p>
+        <p class="helper-text">ترتيب الأعمدة من اليمين إلى اليسار كما ستُطبع. العمود «المحسوب» لا يُدخل، بل يُحسب من الأعمدة التي قبله. العظمى تأتي من إعدادات نوع التقييم.</p>
         <div class="table-card">
           <table class="rasd-table">
             <thead>
-              <tr><th>عنوان العمود</th><th>المصدر</th><th>العظمى</th><th>الترتيب</th><th>حذف</th></tr>
+              <tr><th>عنوان العمود</th><th>المصدر</th><th>العظمى (من إعدادات النوع)</th>${ro ? '' : '<th>الترتيب</th><th>حذف</th>'}</tr>
             </thead>
             <tbody>
-              ${tplDraftCols(tp).map((c, i) => `
+              ${cols.map((c, i) => {
+                const mx = colMaxOf(c);
+                const mxText = mx === null ? (c.src === 'months' ? toAr(compMax * 3) + ' (تراكمي)' : toAr(compMax)) : (c.src === 'grade' ? 'التقدير' : toAr(mx));
+                return `
                 <tr>
-                  <td><input id="c_lab_${i}" class="form-control" value="${escapeHtml(c.label)}"></td>
-                  <td>
-                    <select id="c_src_${i}" class="form-control">
-                      ${GRADE_COL_SOURCES.map(o => `<option value="${o.v}" ${o.v === c.src ? 'selected' : ''}>${escapeHtml(o.t)}</option>`).join('')}
-                    </select>
-                  </td>
-                  <td><input id="c_max_${i}" type="number" min="0" max="300" class="form-control" style="width:90px;" value="${c.max}"></td>
-                  <td style="white-space:nowrap;">
+                  <td>${ro
+                    ? `<strong>${escapeHtml(c.label)}</strong>`
+                    : `<input id="c_lab_${i}" class="form-control" value="${escapeHtml(c.label)}">`}</td>
+                  <td>${ro
+                    ? escapeHtml((GRADE_COL_SOURCES.find(o => o.v === c.src) || {}).t || c.src)
+                    : `<select id="c_src_${i}" class="form-control">
+                         ${GRADE_COL_SOURCES.map(o => `<option value="${o.v}" ${o.v === c.src ? 'selected' : ''}>${escapeHtml(o.t)}</option>`).join('')}
+                       </select>`}</td>
+                  <td><span class="badge badge-blue">${mxText}</span></td>
+                  ${ro ? '' : `<td style="white-space:nowrap;">
                     <button class="btn btn-secondary btn-sm" onclick="moveTplCol(${i}, -1)" title="لأعلى">▲</button>
                     <button class="btn btn-secondary btn-sm" onclick="moveTplCol(${i}, 1)" title="لأسفل">▼</button>
                   </td>
-                  <td><button class="btn btn-secondary btn-sm" onclick="delTplCol(${i})" title="حذف العمود">✕</button></td>
-                </tr>
-              `).join('')}
+                  <td><button class="btn btn-secondary btn-sm" onclick="delTplCol(${i})" title="حذف العمود">✕</button></td>`}
+                </tr>`;
+              }).join('')}
             </tbody>
           </table>
         </div>
+        ${ro ? '' : `
         <div style="display:flex; gap:10px; align-items:end; flex-wrap:wrap; margin-bottom:12px;">
           <div class="form-group" style="margin:0;">
             <label>عنوان العمود الجديد</label>
@@ -2987,27 +3058,41 @@ function renderTeacherTemplates() {
               ${GRADE_COL_SOURCES.map(o => `<option value="${o.v}">${escapeHtml(o.t)}</option>`).join('')}
             </select>
           </div>
-          <div class="form-group" style="margin:0;">
-            <label>العظمى</label>
-            <input id="c_new_max" type="number" min="0" max="300" class="form-control" style="width:100px;" value="10">
-          </div>
           <button class="btn btn-secondary" onclick="addTplCol()">+ إضافة عمود</button>
           <button class="btn btn-secondary" onclick="resetTplCols(${tp.id})">استعادة أعمدة التصميم</button>
-        </div>
+        </div>`}
       ` : ''}
 
       <div class="form-group">
         <label>الترويسة أعلى الورقة</label>
-        <input id="t_head" class="form-control" value="${escapeHtml(tp.head)}">
+        ${ro ? `<div class="form-control" style="background:#f4f9fb;">${escapeHtml(tp.head)}</div>` : `<input id="t_head" class="form-control" value="${escapeHtml(tp.head)}">`}
       </div>
       <div class="form-group">
         <label>التذييل والتواقيع (افصل بينها بـ |)</label>
-        <input id="t_foot" class="form-control" value="${escapeHtml(tp.foot)}">
+        ${ro ? `<div class="form-control" style="background:#f4f9fb;">${escapeHtml(tp.foot)}</div>` : `<input id="t_foot" class="form-control" value="${escapeHtml(tp.foot)}">`}
       </div>
 
       <div class="${state.msg && state.msg[0] === '!' ? 'error-msg' : 'ok-msg'}">${escapeHtml((state.msg || '').replace(/^!/, ''))}</div>
-      <button class="btn btn-primary" onclick="handleSaveTemplate(${tp.id})">حفظ كنسخة جديدة (رفع رقم النسخة)</button>
+
+      <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+        ${ro ? '' : `<label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+          <input id="t_def" type="checkbox" style="width:20px; height:20px;" ${tp.def ? 'checked' : ''}>
+          اجعله القالب الافتراضي لهذا النوع
+        </label>
+        <button class="btn btn-primary" onclick="handleSaveTemplate(${tp.id})">حفظ كنسخة جديدة (رفع رقم النسخة)</button>`}
+        <button class="btn btn-secondary" onclick="state.previewTid=${tp.id}; renderApp()">👁 معاينة قبل الطباعة</button>
+        ${state.previewTid == tp.id ? `<button class="btn btn-primary" onclick="window.print()">🖨️ طباعة المعاينة</button>
+        <button class="btn btn-secondary" onclick="state.previewTid=null; renderApp()">إغلاق المعاينة</button>` : ''}
+      </div>
     </div>
+
+    ${state.previewTid == tp.id ? `
+      <div class="no-print"><h2 style="margin-top:18px;">معاينة الورقة قبل الطباعة</h2>
+      <p class="helper-text">المعاينة بقالب «${escapeHtml(tp.name)}» — نسخة ${toAr(tp.ver)} على فصل ${escapeHtml(toAr((getCls(state.cid) || {}).name || ''))} ومادة ${escapeHtml((getSubj(state.cid ? (U && U.subjId) || 1 : 1) || {}).name || '')}.</p></div>
+      ${ty === 'g'
+        ? buildGradesSheetHTML(state.cid, tp, (U && U.subjId) || 1)
+        : buildAttendanceSheetHTML(state.cid, tp)}
+    ` : ''}
   `;
 }
 
@@ -3026,10 +3111,9 @@ function syncTplColsFromDOM() {
   state.tplCols.forEach((c, i) => {
     const lab = document.getElementById('c_lab_' + i);
     const src = document.getElementById('c_src_' + i);
-    const mx = document.getElementById('c_max_' + i);
     if (lab) c.label = lab.value.trim() || c.label;
     if (src) c.src = src.value;
-    if (mx) c.max = Number(mx.value) || 0;
+    c.max = colMaxOf(c) === null ? 0 : (colMaxOf(c) || 0);
   });
 }
 
@@ -3053,10 +3137,11 @@ function addTplCol() {
   syncTplColsFromDOM();
   const lab = (document.getElementById('c_new_label').value || '').trim();
   const src = document.getElementById('c_new_src').value;
-  const mx = Number(document.getElementById('c_new_max').value) || 0;
   const meta = GRADE_COL_SOURCES.find(o => o.v === src);
+  const probe = { src };
+  const mx = colMaxOf(probe);
   if (!state.tplCols) state.tplCols = [];
-  state.tplCols.push({ k: 'c' + Date.now().toString(36), label: lab || (meta ? meta.t : 'عمود'), src, max: mx });
+  state.tplCols.push({ k: 'c' + Date.now().toString(36), label: lab || (meta ? meta.t : 'عمود'), src, max: mx === null ? 0 : (mx || 0) });
   renderApp();
 }
 
@@ -3067,6 +3152,7 @@ function resetTplCols(id) {
 }
 
 async function handleSaveTemplate(id) {
+  if (isTplReadOnly()) { state.msg = '!عرض فقط — التعديل من صلاحية المعلم أو مسؤول النظام'; renderApp(); return; }
   const o = DB.tpl.find(t => t.id == id);
   const name = document.getElementById('t_name').value.trim();
   const weeks = Number(document.getElementById('t_weeks').value);
@@ -3074,24 +3160,38 @@ async function handleSaveTemplate(id) {
   const pr = Number(document.getElementById('t_pr').value);
   const head = document.getElementById('t_head').value.trim();
   const foot = document.getElementById('t_foot').value.trim();
+  const subjSel = document.getElementById('t_subj');
+  const cidSel = document.getElementById('t_cid');
+  const subjId = subjSel && subjSel.value ? Number(subjSel.value) : null;
+  const cid = cidSel && cidSel.value ? Number(cidSel.value) : null;
+  const defEl = document.getElementById('t_def');
+  const makeDef = !!(defEl && defEl.checked);
   syncTplColsFromDOM();
   const cols = (Array.isArray(state.tplCols) && state.tplColsTid == id)
-    ? state.tplCols.map(c => ({ k: c.k, label: String(c.label || '').trim(), src: c.src, max: Number(c.max) || 0 }))
+    ? state.tplCols.map(c => ({ k: c.k, label: String(c.label || '').trim(), src: c.src, max: colMaxOf(c) === null ? 0 : (colMaxOf(c) || 0) }))
     : gradeCols(o).map(c => ({ ...c }));
 
   if (!name) { state.msg = '!اسم القالب مطلوب'; renderApp(); return; }
-  if (o.type === 'g' && !cols.length) { state.msg = '!القالب يحتاج عموداً واحداً على الأقل'; renderApp(); return; }
   if (!(weeks >= 1 && weeks <= 6)) { state.msg = '!عدد الأسابيع من ١ إلى ٦'; renderApp(); return; }
   if (!(rows >= 0 && rows <= 60)) { state.msg = '!عدد الصفوف من ٠ إلى ٦٠'; renderApp(); return; }
   if (!(pr >= 10 && pr <= 40)) { state.msg = '!صفوف الصفحة من ١٠ إلى ٤٠'; renderApp(); return; }
+  if (o.type === 'g' && !cols.length) { state.msg = '!القالب يحتاج عموداً واحداً على الأقل'; renderApp(); return; }
 
   const newId = await allocateCloudSeq(1);
-  const nt = { ...o, id: newId, name, weeks, rows, pr, head, foot, cols, ver: o.ver + 1 };
+  const nt = { ...o, id: newId, name, weeks, rows, pr, head, foot, cols, subjId, cid, def: makeDef, ver: o.ver + 1 };
+  const patch = { [`tpl/${newId}`]: nt };
+  // قالب افتراضي واحد لكل نوع
+  if (makeDef) {
+    (DB.tpl || []).filter(t => t.type === o.type && t.def).forEach(t => {
+      t.def = false;
+      patch[`tpl/${t.id}/def`] = false;
+    });
+  }
   DB.tpl.push(nt);
   state.tid2 = nt.id;
   const auditPatch = buildAuditPatch('قالب مخرجات', nt.name, 'نسخة ' + o.ver, 'نسخة ' + nt.ver);
-  state.msg = 'تم حفظ القالب كنسخة جديدة رقم (' + toAr(nt.ver) + ')';
-  queuePatchWrite({ [`tpl/${nt.id}`]: nt, ...auditPatch });
+  state.msg = 'تم حفظ القالب كنسخة جديدة رقم (' + toAr(nt.ver) + ')' + (makeDef ? ' وجُعل الافتراضي لهذا النوع' : '');
+  queuePatchWrite({ ...patch, ...auditPatch });
   renderApp();
 }
 
