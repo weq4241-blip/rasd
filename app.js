@@ -1247,6 +1247,31 @@ const ROLE_TITLES = {
   admin: 'مسؤول النظام'
 };
 
+// تلميح «اسحب» للجداول الأعرض من الشاشة على الموبايل فقط
+function markScrollableTables() {
+  try {
+    if (window.innerWidth > 640) return;
+    const view = document.getElementById('main-view');
+    if (!view) return;
+    view.querySelectorAll('table').forEach(t => {
+      let el = t.parentElement;
+      while (el && el !== view) {
+        const ox = getComputedStyle(el).overflowX;
+        if ((ox === 'auto' || ox === 'scroll') && el.scrollWidth > el.clientWidth + 4) {
+          if (!el.nextElementSibling || !el.nextElementSibling.classList.contains('scroll-hint')) {
+            const hint = document.createElement('div');
+            hint.className = 'scroll-hint no-print';
+            hint.textContent = '↔ اسحب يمين وشمال لعرض باقي الأعمدة';
+            el.insertAdjacentElement('afterend', hint);
+          }
+          break;
+        }
+        el = el.parentElement;
+      }
+    });
+  } catch (e) {}
+}
+
 function toggleMobileSidebar(forceState = null) {
   const sb = document.getElementById('app-sidebar');
   const bd = document.getElementById('sidebar-backdrop');
@@ -1318,6 +1343,7 @@ function goView(v, cid = null) {
     return;
   }
   currentView = v;
+  toggleMobileSidebar(false); // على الموبايل: إغلاق درج القائمة بعد اختيار الشاشة
   if (cid) state.cid = Number(cid);
   state.msg = '';
   state.err = '';
@@ -1393,6 +1419,7 @@ function renderApp() {
   const viewEl = document.getElementById('main-view');
   if (P) {
     viewEl.innerHTML = renderParentView();
+    markScrollableTables();
     return;
   }
 
@@ -1409,6 +1436,7 @@ function renderApp() {
   };
 
   viewEl.innerHTML = viewsMap[U.role][currentView]();
+  markScrollableTables();
   if (state.focusGradeSid != null) {
     const target = document.querySelector(`.grade-input[data-idx="${state.focusGradeSid}"]:not([disabled])`);
     state.focusGradeSid = null;
