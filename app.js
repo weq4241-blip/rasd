@@ -470,13 +470,17 @@ const termDays = () => {
   return Math.max(1, Array.from(dates).filter(d => d >= DB.set.termStart && d <= today && isStudyDay(d)).length);
 };
 
+// الغياب بعذر لا يُحتسب غيابًا في أي نسبة أو إشعار أو خصم مواظبة (قرار المدرسة: بعذر مستثنى دائمًا)
 const absCount = (sid, f = DB.set.termStart, t = getToday()) =>
-  (DB.rec || []).filter(r => r.sid == sid && r.date >= f && r.date <= t && (r.st === 'غائب' || (r.st === 'بعذر' && !DB.set.excExcl))).length;
+  (DB.rec || []).filter(r => r.sid == sid && r.date >= f && r.date <= t && r.st === 'غائب').length;
 
 const lateCount = (sid, f) =>
   (DB.rec || []).filter(r => r.sid == sid && r.date >= f && r.st === 'متأخر').length;
 
 const absPct = sid => (absCount(sid) / termDays()) * 100;
+// أيام الغياب بعذر (لا تُحتسب في النسبة ولا في حد التنبيه ولا في خصم المواظبة)
+const excusedDays = (sid, f = DB.set.termStart, t = getToday()) =>
+  (DB.rec || []).filter(r => r.sid == sid && r.date >= f && r.date <= t && r.st === 'بعذر').length;
 const attScore = sid => {
   const today = getToday();
   return Math.max(0, 10 - absCount(sid, addDays(today, -29), today) * DB.rules.abs - lateCount(sid, addDays(today, -29)) * DB.rules.late);
@@ -3663,10 +3667,7 @@ function renderWeightsConfig() {
         <label>خصم الغياب: <input type="number" class="form-control" style="width:80px; display:inline-block;" value="${DB.rules.abs}" onchange="handleRuleChange('abs', Number(this.value))"></label>
         <label>خصم التأخر: <input type="number" class="form-control" style="width:80px; display:inline-block;" value="${DB.rules.late}" onchange="handleRuleChange('late', Number(this.value))"></label>
         <label>حد التنبيه ٪: <input type="number" class="form-control" style="width:80px; display:inline-block;" value="${DB.set.limit}" onchange="handleSetChange('limit', Number(this.value))"></label>
-        <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
-          <input type="checkbox" style="width:20px; height:20px;" ${DB.set.excExcl ? 'checked' : ''} onchange="handleSetChange('excExcl', this.checked)">
-          استثناء الغياب بعذر من العدّ
-        </label>
+        <span class="badge badge-green" style="font-size:13.5px;">✓ الغياب بعذر مستثنى من العدّ والنسب وحد التنبيه (قاعدة ثابتة)</span>
       </div>
 
       <div class="hidden-feature" style="border-top:1px dashed var(--border); margin-top:14px; padding-top:14px; display:flex; gap:14px; flex-wrap:wrap; align-items:center;">
@@ -5459,7 +5460,7 @@ function renderParentView() {
         <div class="kpi-card">
           <div class="field-label">أيام الغياب</div>
           <div class="kpi-value">${toAr(a)} من ${toAr(termDays())}</div>
-          <div class="helper-text">نسبة الغياب: <strong>٪${fmtDec(absPct(s.id))}</strong></div>
+          <div class="helper-text">نسبة الغياب: <strong>٪${fmtDec(absPct(s.id))}</strong>${excusedDays(s.id) ? ` — وللعلم: ${toAr(excusedDays(s.id))} يوماً بعذر مستثناة من النسبة` : ''}</div>
         </div>
         <div class="kpi-card" style="border-inline-start-color: var(--green);">
           <div class="field-label">النسبة العامة (جميع المواد)</div>
