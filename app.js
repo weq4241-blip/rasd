@@ -4995,11 +4995,11 @@ async function handleParentSubmitExcuse() {
     const isAdvance = date > today;
     const reqObj = { id: reqId, sid: P.sid, date, reason, note, status: 'pending', advance: isAdvance, createdAt: Date.now() };
     DB.excuseReqs.push(reqObj);
-    const auditPatch = buildAuditPatch(isAdvance ? 'استئذان مسبق' : 'طلب عذر', stuName(P.sid) + ' — ' + date, '—', reason);
     state.msg = isAdvance
       ? 'تم إرسال طلب الاستئذان المسبق إلى وكيل المرحلة بنجاح — سيُعتمد قبل يوم الغياب.'
       : 'تم إرسال طلب العذر إلى وكيل المرحلة بنجاح وسيتم الرد عليه قريباً.';
-    queuePatchWrite({ [`excuseReqs/${reqId}`]: reqObj, ...auditPatch }, true);
+    // ملاحظة: سجل العمليات (audit) مقصور على الموظفين في قواعد الأمان، فطلب ولي الأمر يُكتب في excuseReqs فقط
+    queuePatchWrite({ [`excuseReqs/${reqId}`]: reqObj }, true);
     renderApp();
   } catch (err) {
     state.msg = '!' + err.message;
