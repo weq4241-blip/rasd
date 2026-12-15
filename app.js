@@ -2308,7 +2308,8 @@ function renderTeacherGrades() {
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
       <div>
         <h1>رصد الدرجات — مادة ${escapeHtml(getSubj(mySubjId).name)}</h1>
-        <p class="helper-text">الدرجات محفوظة بشكل مستقل لمادة (${escapeHtml(getSubj(mySubjId).name)}) وتُجمّع تلقائياً في شيت الكنترول.</p>
+        <p class="helper-text">الدرجات محفوظة لكل مادة على حدة، والحفظ تلقائي بمجرد الخروج من الخانة.
+        التنقل بين الخانات بلوحة المفاتيح: <strong>Tab</strong> للطالب التالي و<strong>Shift+Tab</strong> للسابق (وبعد آخر طالب يرجع لأول خانة)، و<strong>Enter</strong> يحفظ وينتقل.</p>
       </div>
       <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
         ${classSelectorHTML(true)}
@@ -2412,15 +2413,22 @@ function renderTeacherGrades() {
 function handleGradeKey(ev, el) {
   if (ev.key !== 'Tab' && ev.key !== 'Enter') return;
   ev.preventDefault();
+  // الخانات المتاحة فقط: المقفولة بعد انتهاء الرصد أو غير القابلة للتعديل لها disabled فتُستبعد
   const list = Array.from(document.querySelectorAll('.grade-input:not([disabled])'));
   const i = list.indexOf(el);
   if (i === -1) return;
-  const nextIdx = ev.shiftKey ? i - 1 : i + 1;
-  const nextEl = list[nextIdx] || null;
+  // Tab للأمام وللخلف مع دوران: بعد آخر طالب يرجع لأول خانة، وقبل أول طالب يروح لآخر خانة
+  const n = list.length;
+  const nextEl = list[ev.shiftKey ? (i - 1 + n) % n : (i + 1) % n] || null;
   const sid = Number(el.getAttribute('data-idx'));
   state.focusGradeSid = nextEl ? Number(nextEl.getAttribute('data-idx')) : sid;
   const val = el.value;
-  if (val !== '') handleSaveScore(sid, val); else renderApp();
+  // الحفظ التلقائي عند تغيّر القيمة فقط، والتنقل يحصل في كل الأحوال (حتى لو الخانة فاضية)
+  if (val !== String(el.defaultValue || '')) {
+    handleSaveScore(sid, val);
+  } else {
+    renderApp();
+  }
 }
 
 // الملاحظة ٣: حفظ الدرجة بمفتاح السجل ass/<sid>_<subjId>_<t>_<wk>
