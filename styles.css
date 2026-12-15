@@ -267,6 +267,9 @@ label, .field-label {
 }
 .nav-item:hover { background-color: rgba(255, 255, 255, 0.08); }
 
+/* عناصر موجودة في الكود وليست في ملفات المشروع: مخفية عن الواجهة، وكودها وبياناتها كما هي */
+.hidden-feature { display: none !important; }
+
 /* مجموعات القائمة الجانبية الخمسة الثابتة (ملف التصميم ٤-أ) */
 .nav-group { margin-bottom: 6px; }
 .nav-group-title {

@@ -66,6 +66,8 @@ function validateNewPasswordStrength(pw) {
 // =========================================================================
 // حماية أعلى مسؤول نظام: لا تعديل على بياناته ولا سحب صلاحية ولا حذف — ولا من نفسه
 // =========================================================================
+const FEATURE_TIME_LOCK = false;
+const FEATURE_NOTICES = false; // القفل الزمني للرصد: غير موجود في ملفات المشروع (مخفي ومعطّل)
 const PROTECTED_ADMIN_LOGIN = 'omer.malah';
 const isProtectedAdmin = u => !!u && String(u.login || '').trim().toLowerCase() === PROTECTED_ADMIN_LOGIN;
 // قواعد الأمان تتحقق من الفصل عبر classIds[cls] === true (خريطة)، لا قائمة أرقام
@@ -683,6 +685,7 @@ const isClassClosed = (c, d = getToday()) => !!(DB.closed || {})[c + '_' + d];
 
 function isTimeLockedNow() {
   if (!DB.set || !DB.set.timeLockEnabled) return false;
+  if (!FEATURE_TIME_LOCK) return false; // القفل الزمني غير موجود في ملفات المشروع
   const hhmm = getCairoTimeHHMM(new Date());
   return hhmm < (DB.set.lockStart || '07:00') || hhmm > (DB.set.lockEnd || '15:00');
 }
@@ -1226,7 +1229,14 @@ const NAV_CONFIG = {
   ]
 };
 
-const navGroups = role => NAV_CONFIG[role] || NAV_CONFIG.teacher;
+// جرد المطابقة: ميزات موجودة في الكود وليست في ملفات التحليل/التصميم/التنفيذ.
+// تُخفى من الواجهة والقوائم وكل نقطة دخول، ولا يُحذف كودها ولا بياناتها.
+const HIDDEN_VIEWS = ['qrscan', 'honors', 'control', 'notices', 'archive_stu', 'qrcards'];
+const isHiddenView = id => HIDDEN_VIEWS.indexOf(id) > -1;
+
+const navGroups = role => (NAV_CONFIG[role] || NAV_CONFIG.teacher)
+  .map(g => ({ ...g, children: g.children.filter(c => !isHiddenView(c.id)) }))
+  .filter(g => g.children.length);
 const flatNav = role => navGroups(role).reduce((acc, g) => acc.concat(g.children), []);
 const firstView = role => { const f = flatNav(role); return f.length ? f[0].id : 'home'; };
 
@@ -1494,6 +1504,7 @@ function renderPaginationControls(totalItems, currentPage, pageSize, pageStateKe
 }
 
 function renderActiveNoticesBanner() {
+  if (!FEATURE_NOTICES) return ''; // التعميمات الإدارية غير موجودة في ملفات المشروع
   const notices = (DB.notices || []).filter(n => !U || !(n.ackBy || []).includes(U.id));
   if (!notices.length) return '';
   const n = notices[notices.length - 1];
@@ -1617,6 +1628,7 @@ function renderTeacherHome() {
 }
 
 function renderTeacherDaily() {
+  state.period = 0; // التصميم: رصد الحضور مرة واحدة في اليوم لا لكل حصة (وضع الحصة مخفي)
   const today = getToday();
   const myClasses = allowedClassesForUser();
   if (myClasses.length && !myClasses.some(c => c.id == state.cid)) state.cid = myClasses[0].id;
@@ -1647,12 +1659,12 @@ function renderTeacherDaily() {
     ${renderActiveNoticesBanner()}
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
       <div>
-        <h1>الرصد اليومي والحصص الدراسية</h1>
+        <h1>الرصد اليومي</h1>
         <p class="helper-text">تاريخ اليوم بتوقيت القاهرة: <strong>${formatDateAr(today)}</strong></p>
       </div>
       <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
         ${classSelectorHTML(true)}
-        <select class="form-control" style="width:auto; min-height:44px; border-color:var(--turquoise);" onchange="state.period=Number(this.value); state.msg=''; renderApp()">
+        <select class="hidden-feature form-control" style="width:auto; min-height:44px; border-color:var(--turquoise);" onchange="state.period=Number(this.value); state.msg=''; renderApp()">
           <option value="0" ${state.period === 0 ? 'selected' : ''}>📅 رصد اليوم الكامل (الرسمي)</option>
           ${[1, 2, 3, 4, 5, 6, 7].map(p => `<option value="${p}" ${state.period === p ? 'selected' : ''}>🕒 الحصة الدراسية (${toAr(p)})</option>`).join('')}
         </select>
@@ -3610,7 +3622,7 @@ function renderWeightsConfig() {
     <button class="btn btn-primary" style="margin-top:10px;" ${sum === 100 && gradesValid ? '' : 'disabled'} onclick="handleApproveWeights()">اعتماد الأوزان والتقديرات</button>
 
     <div class="kpi-card" style="margin-top:18px;">
-      <h2>قواعد المواظبة والقفل الزمني للرصد</h2>
+      <h2>قواعد المواظبة والسلوك</h2>
       <div style="display:flex; gap:16px; flex-wrap:wrap; align-items:center; margin-top:10px;">
         <label>خصم الغياب: <input type="number" class="form-control" style="width:80px; display:inline-block;" value="${DB.rules.abs}" onchange="handleRuleChange('abs', Number(this.value))"></label>
         <label>خصم التأخر: <input type="number" class="form-control" style="width:80px; display:inline-block;" value="${DB.rules.late}" onchange="handleRuleChange('late', Number(this.value))"></label>
@@ -3621,7 +3633,7 @@ function renderWeightsConfig() {
         </label>
       </div>
 
-      <div style="border-top:1px dashed var(--border); margin-top:14px; padding-top:14px; display:flex; gap:14px; flex-wrap:wrap; align-items:center;">
+      <div class="hidden-feature" style="border-top:1px dashed var(--border); margin-top:14px; padding-top:14px; display:flex; gap:14px; flex-wrap:wrap; align-items:center;">
         <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
           <input type="checkbox" style="width:20px; height:20px;" ${DB.set.timeLockEnabled ? 'checked' : ''} onchange="handleSetChange('timeLockEnabled', this.checked)">
           <strong>تفعيل القفل الزمني للرصد اليومي</strong>
@@ -3868,7 +3880,6 @@ function renderAdminStudentsInner() {
       <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
         ${classSelectorHTML(false)}
         <strong>${toAr(fullRo.length)} طالباً</strong>
-        <button class="btn btn-secondary btn-sm" onclick="goView('qrcards')">🪪 طباعة بطاقات QR للفصل</button>
       </div>
     </div>
 
@@ -5240,7 +5251,7 @@ function renderAdminBackup() {
       </div>
     </div>
 
-    <div class="kpi-card" style="border-inline-start-color:var(--teal-dark); margin-top:16px;">
+    <div class="hidden-feature kpi-card" style="border-inline-start-color:var(--teal-dark); margin-top:16px;">
       <h2>٢. إغلاق العام الدراسي وترحيل الطلاب لعام جديد</h2>
       <p class="helper-text" style="margin-bottom:12px;">
         يحفظ ملخص العام الحالي (${escapeHtml(DB.set.academicYear || '٢٠٢٦ / ٢٠٢٧')}) في الأرشيف، ويصفر سجل الغياب والدرجات لبدء العام الجديد مع الإبقاء على كافة الطلاب وأكواد أولياء أمورهم.
@@ -5257,7 +5268,7 @@ function renderAdminBackup() {
       ` : ''}
     </div>
 
-    <div class="kpi-card" style="border-inline-start-color: var(--red); margin-top:16px;">
+    <div class="hidden-feature kpi-card" style="border-inline-start-color: var(--red); margin-top:16px;">
       <h2>٣. إدارة التهيئة وتفريغ البيانات</h2>
       <p class="helper-text" style="margin-bottom:12px;">
         التهيئة بالبيانات التجريبية لا تتم تلقائياً أبداً؛ لا تُنفَّذ إلا بطلب صريح من مسؤول النظام هنا.
