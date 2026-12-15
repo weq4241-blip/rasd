@@ -4255,9 +4255,11 @@ async function handleCreateStaffUser() {
       newUser.authUid = authUid;
       newUser.authEmail = staffLoginToEmail(login);
       delete newUser.pendingAuth;
+      const staffEntry = { id: login, role };
+      if (role === 'teacher') { staffEntry.subjId = Number(newUser.subjId || 1); staffEntry.classIds = classIdsMap(checkedClasses); }
       const auditPatch = buildAuditPatch('المستخدمون', 'إضافة ' + ROLE_TITLES[role], '—', name + ' (' + login + ')');
       state.msg = 'تم إنشاء حساب (' + name + ') في Firebase Auth بنجاح (سيُطلب منه تغيير كلمة المرور عند أول دخول)';
-      queuePatchWrite({ [`users/${userId}`]: newUser, [`auth/${authUid}`]: role, ...auditPatch }, true);
+      queuePatchWrite({ [`users/${userId}`]: newUser, [`staffIndex/${authUid}`]: staffEntry, ...auditPatch }, true);
     } catch (authErr) {
       if (authErr.message === 'EMAIL_EXISTS') {
         // اسم الدخول موجود في Auth (حساب قديم محذوف أو معلق) — نُنشئ هوية نسخة ونربطها
@@ -4274,11 +4276,14 @@ async function handleCreateStaffUser() {
           newUser.authEmail = linked.email;
           newUser.authRev = linked.rev;
           delete newUser.pendingAuth;
+          const staffEntry2 = { id: login, role };
+          if (role === 'teacher') { staffEntry2.subjId = Number(newUser.subjId || 1); staffEntry2.classIds = classIdsMap(checkedClasses); }
           const auditPatch2 = buildAuditPatch('المستخدمون', 'إضافة ' + ROLE_TITLES[role], '—', name + ' (' + login + ')');
           state.msg = 'تم إنشاء الحساب (' + name + ') بربط هوية جديدة في Firebase Auth';
           queuePatchWrite({
             [`users/${userId}`]: newUser,
-            [`auth/${linked.uid}`]: role,
+            [`loginAuth/${staffLoginKey(login)}`]: linked.email,
+            [`staffIndex/${linked.uid}`]: staffEntry2,
             ...auditPatch2
           }, true);
         } else {
@@ -4353,15 +4358,21 @@ async function handleResetUserPassword(uid) {
     u.authRev = created.rev;
     u.mustChangePw = true;
 
+    const staffEntry = { id: u.login, role: u.role };
+    if (u.role === 'teacher') {
+      staffEntry.subjId = Number(u.subjId || 1);
+      staffEntry.classIds = classIdsMap(u.classIds);
+    }
     const patch = {
       [`users/${u.id}/authUid`]: created.uid,
       [`users/${u.id}/authEmail`]: created.email,
       [`users/${u.id}/authRev`]: created.rev,
       [`users/${u.id}/mustChangePw`]: true,
-      [`auth/${created.uid}`]: u.role,
+      [`loginAuth/${staffLoginKey(u.login)}`]: created.email,
+      [`staffIndex/${created.uid}`]: staffEntry,
       ...buildAuditPatch('المستخدمون', 'إعادة تعيين كلمة المرور', u.login, 'تم')
     };
-    if (oldUid && oldUid !== created.uid) patch[`auth/${oldUid}`] = null;
+    if (oldUid && oldUid !== created.uid) patch[`staffIndex/${oldUid}`] = null;
     queuePatchWrite(patch, true);
 
     state.pwReveal = { login: u.login, name: u.name, password: tempPw };
@@ -4393,9 +4404,10 @@ function handleDeleteStaffUser(uid) {
 
     const patch = {
       [`users/${u.id}`]: null,
+      [`loginAuth/${staffLoginKey(u.login)}`]: null,
       ...buildAuditPatch('المستخدمون', 'حذف حساب مستخدم', u.login, 'محذوف')
     };
-    if (u.authUid) patch[`auth/${u.authUid}`] = null;
+    if (u.authUid) patch[`staffIndex/${u.authUid}`] = null;
 
     DB.users = DB.users.filter(x => String(x.id) !== String(u.id));
     queuePatchWrite(patch, true);
