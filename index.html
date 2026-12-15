@@ -13,7 +13,7 @@
   <link rel="shortcut icon" href="favicon.svg">
   <link rel="manifest" href="manifest.json">
   <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261215i">
+  <link rel="stylesheet" href="styles.css?v=20261215j">
 </head>
 <body>
 
@@ -37,13 +37,13 @@
             نظام إدارة غياب الطلاب ودرجاتهم
           </p>
           <p style="margin-top: 18px; font-size: 16px; color: rgba(255,255,255,0.88); line-height: 1.85;">
-            • رصد الحضور باليوم أو الحصة بلمسة واحدة أو لوحة المفاتيح.<br>
-            • تعدد المواد وشيت الكنترول المجمع وشهادات التقدير الفورية.<br>
-            • كشف ذكي للتدخل المبكر والطلاب المعرضين للتعثر.<br>
-            • بوابة ولي أمر تفاعلية لمتابعة الأبناء وإرسال الأعذار.<br>
-            • يعمل كتطبيق موبايل (PWA) بمزامنة سحابية محمية.
+            • رصد الحضور والغياب بلمسة واحدة، أو بلوحة المفاتيح.<br>
+            • رصد الدرجات بمجموع محسوب وتقدير تلقائي.<br>
+            • كشوف رسمية تُطبع وتُوقَّع، وتقرير للفصل والمرحلة.<br>
+            • لوحة مؤشرات للمدير وتنبيه عند تجاوز حد الغياب.<br>
+            • بوابة ولي أمر للاطلاع على الغياب والدرجات.
           </p>
-          <button id="pwa-install-btn" class="btn btn-primary" style="display:none; margin-top:16px; width:100%;" onclick="installPWAApp()">
+          <button id="pwa-install-btn" class="hidden-feature btn btn-primary" style="display:none; margin-top:16px; width:100%;" onclick="installPWAApp()">
             📲 تثبيت تطبيق «رصد» على جهازك
           </button>
         </div>
@@ -153,8 +153,8 @@
     </main>
   </div>
 
-  <script src="db.js?v=20261215i"></script>
-  <script src="app.js?v=20261215i"></script>
+  <script src="db.js?v=20261215j"></script>
+  <script src="app.js?v=20261215j"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
