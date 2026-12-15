@@ -85,6 +85,7 @@
           <div class="form-group">
             <label for="parent-seat">رقم جلوس الطالب <span class="required-star">*</span></label>
             <input type="text" id="parent-seat" class="form-control" inputmode="numeric" maxlength="4" placeholder="أدخل رقم الجلوس (٤ أرقام)" required>
+            <div class="helper-text" id="parent-seat-lock-note" style="display:none;">🔒 رقم الطالب مقفول من بطاقة الدعوة — <button type="button" class="btn-link" onclick="unlockParentSeat()">تغيير الرقم</button></div>
           </div>
 
           <div class="form-group">
@@ -152,8 +153,8 @@
     </main>
   </div>
 
-  <script src="db.js?v=20261214a"></script>
-  <script src="app.js?v=20261214a"></script>
+  <script src="db.js?v=20261215a"></script>
+  <script src="app.js?v=20261215a"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

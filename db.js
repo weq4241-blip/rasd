@@ -193,12 +193,23 @@ async function firebaseSignInStaff(login, password) {
   let email = cached || staffLoginToEmail(login);
   let attempt = await postStaffSignIn(email, password);
 
-  // بريد غير موجود + لا يوجد بريد مخزّن = الحساب مرتبط ببريد خارجي عبر loginAuth
+  // بريد غير موجود + لا يوجد بريد مخزّن = الحساب مرتبط ببريد خارجي
   if (!attempt.ok && !cached && attempt.code === 'EMAIL_NOT_FOUND') {
     const resolved = await resolveStaffEmail(login);
     if (resolved && resolved !== email) {
       email = resolved;
       attempt = await postStaffSignIn(email, password);
+    }
+  }
+
+  // هويات بديلة .rN@: تُنشأ عند إعادة تعيين كلمة المرور أو عند تعارض البريد الأساسي
+  if (!attempt.ok && !cached && !String(login).includes('@')) {
+    const base = String(login).trim().toLowerCase();
+    for (let rev = 1; rev <= 4 && !attempt.ok; rev++) {
+      const altEmail = `${base}.r${rev}@${STAFF_EMAIL_DOMAIN}`;
+      const alt = await postStaffSignIn(altEmail, password);
+      if (alt.ok) { email = altEmail; attempt = alt; break; }
+      if (alt.code && alt.code !== 'EMAIL_NOT_FOUND' && alt.code !== 'INVALID_LOGIN_CREDENTIALS' && alt.code !== 'INVALID_PASSWORD') break;
     }
   }
 
@@ -402,7 +413,7 @@ async function generateSeedDatabase() {
       db.enr.push({ id, sid: id, cid: ci + 1, seat: base[ci] + 23 + i, archived: false });
       db.parents.push({
         id,
-        name: 'ولي أمر ' + nm.split(' ').slice(-1)[0],
+        name: 'ولي أمر ' + (nm.trim().split(/\s+/)[0] || ''),
         phone: '010000' + (1000 + k),
         salt,
         codeHash,

@@ -95,9 +95,34 @@ function assertCanWrite(actionType, targetCid = null, targetSubjId = null) {
   }
   const role = U.role;
   if (actionType === 'self_password') return true;
+
+  // الدرجات: للمعلم والوكيل فقط — مسؤول النظام (بأي مستوى) لا يعدّل الدرجات
+  if (actionType === 'grades') {
+    if (role === 'agent') return true;
+    if (role !== 'teacher') {
+      throw new Error('تعديل الدرجات مقصور على المعلم والوكيل — مسؤول النظام لا يملك تعديل الدرجات');
+    }
+    if (!Array.isArray(U.classIds) || U.classIds.length === 0) {
+      throw new Error('لا توجد فصول مسندة لحسابك — راجع مسؤول النظام');
+    }
+    if (targetCid !== null && !U.classIds.map(Number).includes(Number(targetCid))) {
+      throw new Error('غير مصرح لك بالتعديل في هذا الفصل');
+    }
+    if (targetSubjId !== null && Number(U.subjId || 1) !== Number(targetSubjId)) {
+      throw new Error('غير مصرح لك برصد درجات مادة غير مسندة إليك');
+    }
+    return true;
+  }
+
+  // إعادة فتح رصد الدرجات بعد الانتهاء: لأعلى مسؤول النظام فقط
+  if (actionType === 'reopen_grades') {
+    if (!isProtectedAdmin(U)) throw new Error('إعادة فتح رصد الدرجات مقصورة على أعلى مسؤول النظام');
+    return true;
+  }
+
   if (role === 'admin') return true;
 
-  if (actionType === 'attendance' || actionType === 'grades') {
+  if (actionType === 'attendance') {
     if (role !== 'teacher') {
       throw new Error('رصد الحضور والدرجات مقصور على المعلم');
     }
@@ -107,9 +132,6 @@ function assertCanWrite(actionType, targetCid = null, targetSubjId = null) {
     }
     if (targetCid !== null && !U.classIds.map(Number).includes(Number(targetCid))) {
       throw new Error('غير مصرح لك بالتعديل في هذا الفصل');
-    }
-    if (actionType === 'grades' && targetSubjId !== null && Number(U.subjId || 1) !== Number(targetSubjId)) {
-      throw new Error('غير مصرح لك برصد درجات مادة غير مسندة إليك');
     }
     return true;
   }
@@ -633,6 +655,16 @@ function buildAuditPatch(tb, f, o, nw) {
 
 // =========================================================================
 // دوال واتساب وتصدير Excel (CSV) المحمي من حقن الصيغ (الملاحظة ١٤)
+// اسم ولي الأمر المعروض: «ولي أمر» + الاسم الأول للطالب (وليس اسم الجد/العائلة)
+function parentDisplayName(sid) {
+  const s = getStu(sid);
+  const par = (DB.parents || []).find(x => x.id == sid);
+  const toks = String((s && s.name) || '').trim().split(/\s+/).filter(Boolean);
+  if (toks.length) return 'ولي أمر ' + toks[0];
+  if (par && par.name) return par.name;
+  return 'ولي أمر';
+}
+
 // =========================================================================
 function buildWhatsAppLinkForStudent(sid) {
   const s = getStu(sid);
@@ -641,7 +673,7 @@ function buildWhatsAppLinkForStudent(sid) {
   const cls = en ? getCls(en.cid) : { name: '—' };
   const schoolName = DB.set.schoolName || 'المدرسة';
   const lastAbs = lastAbsenceDate(sid);
-  const appUrl = window.location.origin + window.location.pathname;
+  const appUrl = window.location.origin + window.location.pathname + (en && en.seat ? '#parent-' + en.seat : '');
 
   const msg = `السلام عليكم ولي أمر الطالب/ ${s.name} (فصل ${cls.name})،\n` +
     `تحية طيبة من إدارة *${schoolName}*.\n` +
@@ -751,6 +783,36 @@ function exportAttendanceExcelCSV(cid) {
 // =========================================================================
 // 1. إدارة شاشة الدخول وتغيير كلمة المرور الذاتية
 // =========================================================================
+// تعبئة رقم جلوس ولي الأمر من رابط البطاقة (#parent-1234) أو (#seat-1234) وقفله
+function applyParentSeatFromUrl() {
+  const m = String(location.hash || '').match(/#(?:parent|seat)-(\d{4})/);
+  if (!m) return false;
+  try {
+    switchLoginTab('parent');
+    const seatEl = document.getElementById('parent-seat');
+    const codeEl = document.getElementById('parent-code');
+    const noteEl = document.getElementById('parent-seat-lock-note');
+    if (seatEl) {
+      seatEl.value = m[1];
+      seatEl.readOnly = true;
+      seatEl.setAttribute('readonly', 'readonly');
+    }
+    if (noteEl) noteEl.style.display = 'block';
+    if (codeEl) setTimeout(() => { try { codeEl.focus(); } catch (e) {} }, 150);
+  } catch (e) {}
+  return true;
+}
+
+function unlockParentSeat() {
+  const seatEl = document.getElementById('parent-seat');
+  const noteEl = document.getElementById('parent-seat-lock-note');
+  if (seatEl) { seatEl.readOnly = false; seatEl.removeAttribute('readonly'); try { seatEl.focus(); } catch (e) {} }
+  if (noteEl) noteEl.style.display = 'none';
+  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+}
+
+window.addEventListener('hashchange', () => { applyParentSeatFromUrl(); });
+
 function switchLoginTab(tab) {
   document.getElementById('tab-staff').classList.toggle('active', tab === 'staff');
   document.getElementById('tab-parent').classList.toggle('active', tab === 'parent');
@@ -775,10 +837,17 @@ async function handleStaffLogin(e) {
 
   try {
     await firebaseSignInStaff(login, pw);
+  } catch (authErr) {
+    errEl.textContent = 'اسم الدخول أو كلمة المرور غير صحيحة';
+    btn.disabled = false;
+    return;
+  }
+
+  try {
     await initCloudDB();
 
     if (!DB || !Array.isArray(DB.users)) {
-      errEl.textContent = 'تعذر تحميل بيانات المدرسة من السحابة';
+      errEl.textContent = 'تم التحقق من كلمة المرور، لكن الحساب غير مفعّل بعد للوصول لبيانات المدرسة — اطلب من مسؤول النظام إعادة تعيين كلمة المرور لتفعيله';
       btn.disabled = false;
       return;
     }
@@ -820,7 +889,7 @@ async function handleStaffLogin(e) {
     resetInactivityTimer();
     enterShell();
   } catch (err) {
-    errEl.textContent = 'اسم الدخول أو كلمة المرور غير صحيحة — أو تحقق من الاتصال بالإنترنت';
+    errEl.textContent = 'تم التحقق من كلمة المرور، لكن تعذر تحميل بيانات المدرسة — تحقق من الاتصال بالإنترنت أو راجع مسؤول النظام';
   } finally {
     btn.disabled = false;
   }
@@ -1009,6 +1078,7 @@ const NAV_CONFIG = {
     { id: 'control', label: 'شيت الكنترول المجمع', icon: 'folder' },
     { id: 'rep', label: 'تقرير الفصل والمرحلة', icon: 'chart' },
     { id: 'rpt', label: 'المتكررون والتدخل المبكر', icon: 'alert' },
+    { id: 'grades', label: 'الدرجات (تعديل)', icon: 'pencil' },
     { id: 'cfg', label: 'الأوزان وقواعد الرصد', icon: 'scale' },
     { id: 'change_pw', label: 'تغيير كلمة المرور', icon: 'lock' }
   ],
@@ -1026,7 +1096,7 @@ const NAV_CONFIG = {
     { id: 'archive_stu', label: 'أرشيف الطلاب', icon: 'box' },
     { id: 'qrcards', label: 'بطاقات أولياء الأمور QR', icon: 'idcard' },
     { id: 'staff', label: 'المعلمون والمستخدمون', icon: 'users' },
-    { id: 'grades', label: 'الدرجات وإعادة الفتح', icon: 'pencil' },
+    { id: 'grades', label: 'الدرجات (عرض فقط) وإعادة الفتح', icon: 'pencil' },
     { id: 'school', label: 'الفصول والمواد والمدرسة', icon: 'school' },
     { id: 'reopen', label: 'إعادة فتح رصد اليوم', icon: 'unlock' },
     { id: 'audit', label: 'سجل العمليات', icon: 'shield' },
@@ -1097,7 +1167,7 @@ function enterShell() {
 
   if (P) {
     const par = (DB.parents || []).find(x => x.id == P.sid);
-    document.getElementById('current-user-name').textContent = par ? par.name : 'ولي الأمر';
+    document.getElementById('current-user-name').textContent = parentDisplayName(P.sid);
     document.getElementById('current-user-role').textContent = 'منفذ اطلاع ولي الأمر';
   } else {
     document.getElementById('current-user-name').textContent = U.name;
@@ -1185,7 +1255,7 @@ function renderApp() {
 
   const viewsMap = {
     teacher: { home: renderTeacherHome, daily: renderTeacherDaily, qrscan: renderTeacherQRScanner, grades: renderTeacherGrades, honors: renderHonorsAndCertificates, reports: renderTeacherReports, tpl: renderTeacherTemplates },
-    agent: { home: renderAgentHome, control: renderMasterControlSheet, rep: renderBranchReport, rpt: renderRepeatedAbsences, cfg: renderWeightsConfig },
+    agent: { home: renderAgentHome, grades: renderTeacherGrades, control: renderMasterControlSheet, rep: renderBranchReport, rpt: renderRepeatedAbsences, cfg: renderWeightsConfig },
     manager: { home: renderManagerDashboard, control: renderMasterControlSheet, honors: renderHonorsAndCertificates, rep: renderBranchReport, rpt: renderRepeatedAbsences, notices: renderManagerNotices },
     admin: { stu: renderAdminStudents, archive_stu: renderAdminArchivedStudents, qrcards: renderAdminQRCards, staff: renderAdminStaff, grades: renderTeacherGrades, school: renderAdminSchoolSettings, reopen: renderAdminReopenDay, audit: renderAdminAudit, bak: renderAdminBackup }
   };
@@ -1757,12 +1827,12 @@ function handleQuickScanSubmit(e) {
 
     if (/^\d{4}$/.test(raw)) {
       seat = raw;
-    } else if (/^#seat-(\d{4})$/.test(raw)) {
-      seat = raw.match(/^#seat-(\d{4})$/)[1];
+    } else if (/^#(?:seat|parent)-(\d{4})$/.test(raw)) {
+      seat = raw.match(/^#(?:seat|parent)-(\d{4})$/)[1];
     } else {
       const expectedPrefix = window.location.origin + window.location.pathname;
       if (raw.startsWith(expectedPrefix)) {
-        const m = raw.match(/#seat-(\d{4})/);
+        const m = raw.match(/#(?:seat|parent)-(\d{4})/);
         if (m) seat = m[1];
       }
     }
@@ -1966,7 +2036,7 @@ function gradeCellKey(cid, subjId, tid, wk) {
 function currentGradeCell() {
   const t = (DB.types || []).find(x => x.id == state.tid) || (DB.types || [])[0] || { id: 1 };
   const wk = t.id == 1 ? state.wk : 1;
-  const subjId = U.subjId || 1;
+  const subjId = activeGradeSubjId();
   return { cid: state.cid, subjId, tid: t.id, wk, key: gradeCellKey(state.cid, subjId, t.id, wk), t };
 }
 function gradeCellCloseInfo() {
@@ -1994,7 +2064,7 @@ function handleCloseGradeCell() {
 function handleReopenGradeCell() {
   try {
     if (!isProtectedAdmin(U)) { state.err = 'إعادة فتح الرصد بعد الانتهاء مقصورة على أعلى مسؤول النظام'; renderApp(); return; }
-    assertCanWrite('grades', state.cid, U.subjId || 1);
+    assertCanWrite('reopen_grades');
     const c = currentGradeCell();
     const rec = (DB.gradeClose || {})[c.key];
     if (!rec) return;
@@ -2047,6 +2117,7 @@ function renderClosedGradeCells() {
 function reopenGradeCellByKey(key) {
   try {
     if (!isProtectedAdmin(U)) { state.err = 'إعادة الفتح مقصورة على أعلى مسؤول النظام'; renderApp(); return; }
+    assertCanWrite('reopen_grades');
     const rec = (DB.gradeClose || {})[key];
     if (!rec) return;
     if (!confirm('إعادة فتح رصد هذه الخانة للتعديل؟')) return;
@@ -2060,12 +2131,22 @@ function reopenGradeCellByKey(key) {
   } catch (err) { state.err = err.message; renderApp(); }
 }
 
+// المادة النشطة في شاشة الدرجات: المعلم على مادته، والوكيل/مسؤول النظام يختار المادة
+function activeGradeSubjId() {
+  if (U && U.role === 'teacher') return Number(U.subjId || 1);
+  const subs = DB.subj || [];
+  const picked = Number(state.gradeSubjId || 0);
+  if (picked && subs.some(s => Number(s.id) === picked)) return picked;
+  return subs.length ? Number(subs[0].id) : 1;
+}
+
 // شاشة رصد الدرجات
 function renderTeacherGrades() {
   const myClasses = allowedClassesForUser();
   if (myClasses.length && !myClasses.some(c => c.id == state.cid)) state.cid = myClasses[0].id;
   const ro = myClasses.length ? roster(state.cid) : [];
-  const mySubjId = U.subjId || 1;
+  const canEditGrades = !!U && (U.role === 'teacher' || U.role === 'agent');
+  const mySubjId = activeGradeSubjId();
   const t = (DB.types || []).find(x => x.id == state.tid) || DB.types[0];
   const wk = t.id == 1 ? state.wk : 1;
   const closeRec = (DB.gradeClose || {})[gradeCellKey(state.cid, mySubjId, t.id, wk)] || null;
@@ -2077,8 +2158,13 @@ function renderTeacherGrades() {
         <h1>رصد الدرجات — مادة ${escapeHtml(getSubj(mySubjId).name)}</h1>
         <p class="helper-text">الدرجات محفوظة بشكل مستقل لمادة (${escapeHtml(getSubj(mySubjId).name)}) وتُجمّع تلقائياً في شيت الكنترول.</p>
       </div>
-      <div style="display:flex; gap:10px; align-items:center;">
+      <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
         ${classSelectorHTML(true)}
+        ${(!U || U.role !== 'teacher') ? `
+          <select class="form-control" style="width:auto; min-height:44px;" onchange="state.gradeSubjId=Number(this.value); renderApp()">
+            ${(DB.subj || []).map(s => `<option value="${s.id}" ${Number(s.id) === Number(mySubjId) ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
+          </select>
+        ` : ''}
         ${t.id == 1 ? `
           <select class="form-control" style="width:auto; min-height:44px;" onchange="state.wk=Number(this.value); renderApp()">
             ${[1, 2, 3, 4].map(w => `<option value="${w}" ${w == wk ? 'selected' : ''}>الأسبوع ${toAr(w)}</option>`).join('')}
@@ -2111,9 +2197,13 @@ function renderTeacherGrades() {
         ${closeRec
           ? (isProtectedAdmin(U)
               ? `<button class="btn btn-secondary" onclick="handleReopenGradeCell()">🔓 إعادة الفتح للتعديل</button>`
-              : `<span class="badge badge-green">🔒 مغلق بعد الانتهاء</span>
-                 <button class="btn btn-secondary" onclick="handleRequestReopen('grades','${escapeHtml(gradeCellKey(state.cid, mySubjId, t.id, wk))}','${escapeHtml(cellTitle)}')">📨 طلب إعادة فتح</button>`)
-          : `<button class="btn btn-primary" onclick="handleCloseGradeCell()">✓ تم الانتهاء من الرصد</button>`}
+              : (canEditGrades
+                  ? `<span class="badge badge-green">🔒 مغلق بعد الانتهاء</span>
+                 <button class="btn btn-secondary" onclick="handleRequestReopen('grades','${escapeHtml(gradeCellKey(state.cid, mySubjId, t.id, wk))}','${escapeHtml(cellTitle)}')">📨 طلب إعادة فتح</button>`
+                  : `<span class="badge badge-green">🔒 مغلق بعد الانتهاء</span>`))
+          : (canEditGrades
+              ? `<button class="btn btn-primary" onclick="handleCloseGradeCell()">✓ تم الانتهاء من الرصد</button>`
+              : `<span class="badge badge-blue">👁 عرض فقط — تعديل الدرجات للمعلم والوكيل</span>`)}
         ${reopenReqStatusBadge(reopenReqFor('grades', gradeCellKey(state.cid, mySubjId, t.id, wk)), !closeRec)}
         ${isProtectedAdmin(U) ? `<button class="btn btn-secondary" onclick="handleOpenAllComponentsForClass()">🔓 فتح كل مكوّنات هذا الفصل</button>` : ''}
         ${isProtectedAdmin(U) && !closeRec && Object.keys(DB.gradeClose || {}).length ? `<span class="helper-text">🔒 خانات منتهية أخرى: ${toAr(Object.keys(DB.gradeClose || {}).length)} — قائمة إعادة الفتح بالأسفل</span>` : ''}
@@ -2142,11 +2232,13 @@ function renderTeacherGrades() {
             const c = calcStudentTotal(s.id, mySubjId);
             const inp = t.id == 2
               ? `<strong>${toAr(attScore(s.id))}</strong> <span class="helper-text">(مشتقة من الغياب)</span>`
-              : `<input type="number" step="1" min="0" max="${t.max}" class="form-control grade-input" data-idx="${s.id}"
+              : (!canEditGrades
+                  ? `<strong>${a ? toAr(a.sc) : '—'}</strong>`
+                  : `<input type="number" step="1" min="0" max="${t.max}" class="form-control grade-input" data-idx="${s.id}"
                   style="width:105px; min-height:42px;"
                   value="${a ? a.sc : ''}" placeholder="${closeRec ? '—' : 'ناقص'}" ${closeRec ? 'disabled title="تم الانتهاء من الرصد"' : ''}
                   onkeydown="handleGradeKey(event, this)"
-                  onchange="handleSaveScore(${s.id}, this.value)">`;
+                  onchange="handleSaveScore(${s.id}, this.value)">`);
             return `
               <tr class="${t.id != 2 && !a ? 'row-pending' : ''}">
                 <td data-col="name"><strong>${escapeHtml(s.name)}</strong></td>
@@ -2183,7 +2275,7 @@ function handleGradeKey(ev, el) {
 function handleSaveScore(sid, val) {
   try {
     const today = getToday();
-    const mySubjId = U.subjId || 1;
+    const mySubjId = activeGradeSubjId();
     const en = getEnr(sid);
     assertCanWrite('grades', en ? en.cid : state.cid, mySubjId);
     const closeInfo = gradeCellCloseInfo();
@@ -2880,7 +2972,7 @@ function renderAgentHomeInner() {
                 <tr>
                   <td><strong>${escapeHtml(stuName(req.sid))}</strong></td>
                   <td>فصل ${en ? escapeHtml(toAr(getCls(en.cid).name)) : '—'}</td>
-                  <td>${formatDateAr(req.date)}</td>
+                  <td>${formatDateAr(req.date)}${req.date > getToday() ? ' ' + statusBadge('استئذان مسبق', 'blue') : ''}</td>
                   <td><strong>${escapeHtml(req.reason)}</strong> ${req.note ? '— ' + escapeHtml(req.note) : ''}</td>
                   <td style="display:flex; gap:6px;">
                     <button class="btn btn-primary btn-sm" onclick="handleDecideExcuse(${req.id}, 'approved')">✓ قبول وتحويل لبعذر</button>
@@ -2939,7 +3031,9 @@ function handleDecideExcuse(reqId, decision) {
       auditPatch = buildAuditPatch('رفض عذر', stuName(req.sid) + ' — ' + req.date, 'معلق', 'مرفوض');
     }
 
-    state.msg = decision === 'approved' ? '✓ تم قبول العذر وتحديث سجل الطالب' : 'تم رفض طلب العذر';
+    state.msg = decision === 'approved'
+      ? (req.date > getToday() ? '✓ تم اعتماد الاستئذان المسبق وتسجيله في سجل الطالب' : '✓ تم قبول العذر وتحديث سجل الطالب')
+      : 'تم رفض طلب العذر';
     queuePatchWrite({ ...patch, ...auditPatch }, true);
     renderApp();
   } catch (err) {
@@ -3707,6 +3801,12 @@ async function handleRegenerateParentCode(sid) {
 }
 
 async function addStudentRecord(nm, seat, dob, phone = '') {
+  const seatStr = String(seat == null ? '' : seat).trim();
+  const clash = (DB.enr || []).find(e => !e.archived && String(e.seat) === seatStr);
+  if (clash) {
+    const holder = (DB.students || []).find(st => st.id == clash.sid);
+    throw new Error('رقم الجلوس ' + seatStr + ' مستخدم بالفعل' + (holder ? ' للطالب: ' + holder.name : ''));
+  }
   const id = await allocateCloudSeq(1);
   const arr = new Uint32Array(1);
   crypto.getRandomValues(arr);
@@ -3715,8 +3815,8 @@ async function addStudentRecord(nm, seat, dob, phone = '') {
   const codeHash = await hashSecretWithSalt(plainCode, salt);
 
   const studentObj = { id, name: nm, dob, st: 'نشط' };
-  const enrObj = { id, sid: id, cid: state.cid, seat: Number(seat), archived: false };
-  const parentObj = { id, name: 'ولي أمر ' + nm.split(' ').pop(), phone: phone.trim(), salt, codeHash, active: true };
+  const enrObj = { id, sid: id, cid: state.cid, seat: Number(seatStr), archived: false };
+  const parentObj = { id, name: 'ولي أمر ' + (String(nm).trim().split(/\s+/)[0] || ''), phone: phone.trim(), salt, codeHash, active: true };
   const psKey = `${id}_${id}`;
   const psObj = { id: psKey, pid: id, sid: id, main: true };
 
@@ -3803,37 +3903,89 @@ function handleArchiveStudent(sid) {
   }
 }
 
+// توحيد الأرقام العربية/الفارسية إلى أرقام إنجليزية قبل أي فحص
+function normalizeDigits(str) {
+  return String(str == null ? '' : str)
+    .replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, d => String(d.charCodeAt(0) - 0x06F0));
+}
+
+// تحليل سطر استيراد واحد: الاسم، رقم الجلوس، الهاتف — يتقبل الفواصل العربية والمسافات والترقيم
+function parseImportLine(line) {
+  const raw = normalizeDigits(line).replace(/[\u200e\u200f]/g, '').trim();
+  let parts = raw.split(/[,،;\t|]+/).map(x => x.trim()).filter(Boolean);
+  if (parts.length === 1) {
+    const m = parts[0].match(/^(.*?)[\s\-–]+(\d{3,6})(?:[\s\-–]+(\d{7,15}))?$/);
+    if (m) parts = m[3] ? [m[1].trim(), m[2], m[3]] : [m[1].trim(), m[2]];
+  }
+  let name = (parts[0] || '').trim();
+  let seat = (parts[1] || '').trim();
+  const phone = parts.slice(2).join(' ').trim();
+  name = name.replace(/^\d+\s*[\.\)\-–:]\s*/, '').trim();
+  seat = seat.replace(/[\s\-–]/g, '');
+  return { name, seat, phone };
+}
+
 function handleCheckImport() {
   state.impTxt = document.getElementById('imp').value;
   const ok = [], bad = [], seen = {};
-  state.impTxt.split('\n').map(l => l.trim()).filter(Boolean).forEach(l => {
-    const p = l.split(/[,،\t]/).map(x => x.trim());
-    const nm = p[0], seat = p[1] || '', phone = p[2] || '';
-    if (nm.length < 3 || nm.length > 60) { bad.push([l, 'اسم غير صالح']); return; }
-    if (!/^\d{4}$/.test(seat)) { bad.push([l, 'رقم جلوس غير صالح']); return; }
-    if (DB.enr.some(e => !e.archived && String(e.seat) === seat) || seen[seat]) { bad.push([l, 'رقم الجلوس مكرر']); return; }
+  state.impTxt.split('\n').forEach((line, idx) => {
+    const rawLine = line.trim();
+    if (!rawLine) return;
+    const lineNo = idx + 1;
+    const parsed = parseImportLine(rawLine);
+    const nm = parsed.name, seat = parsed.seat, phone = parsed.phone;
+    if (!nm || nm.length < 3 || nm.length > 60) {
+      bad.push([rawLine, 'اسم غير صالح (٣ أحرف على الأقل) — سطر ' + lineNo]);
+      return;
+    }
+    if (!/^\d{4}$/.test(seat)) {
+      bad.push([rawLine, (seat ? 'رقم الجلوس «' + seat + '» غير صالح — لازم ٤ أرقام' : 'رقم الجلوس ناقص — اكتب الاسم ثم رقم الجلوس') + ' — سطر ' + lineNo]);
+      return;
+    }
+    const holder = (DB.enr || []).find(e => !e.archived && String(e.seat) === seat);
+    if (holder) {
+      const hs = (DB.students || []).find(st => st.id == holder.sid);
+      bad.push([rawLine, 'رقم الجلوس ' + seat + ' مستخدم بالفعل' + (hs ? ' للطالب: ' + hs.name : '') + ' — سطر ' + lineNo]);
+      return;
+    }
+    if (seen[seat]) { bad.push([rawLine, 'رقم الجلوس ' + seat + ' مكرر داخل القائمة — سطر ' + lineNo]); return; }
     seen[seat] = true;
     ok.push([nm, seat, phone]);
   });
   state.imp = { ok, bad };
+  state.msg = ok.length ? '' : '!لم يُقبل أي سطر — راجع أسباب الرفض بالأسفل';
   renderApp();
 }
 
 async function handleConfirmImport() {
   try {
     assertCanWrite('admin_manage');
+    if (!state.imp || !state.imp.ok.length) { state.msg = '!لا يوجد سطر مقبول للحفظ'; renderApp(); return; }
     const issuedCodes = [];
     const combinedPatch = {};
+    const failed = [];
+    const added = [];
     for (const x of state.imp.ok) {
-      const res = await addStudentRecord(x[0], x[1], '2012-01-01', x[2]);
-      issuedCodes.push(`${x[0]} (جلوس ${x[1]}): ${res.plainCode}`);
-      Object.assign(combinedPatch, res.patch);
+      try {
+        const res = await addStudentRecord(x[0], x[1], '2012-01-01', x[2]);
+        issuedCodes.push(`${x[0]} (جلوس ${x[1]}): ${res.plainCode}`);
+        Object.assign(combinedPatch, res.patch);
+        added.push(x);
+      } catch (e) {
+        failed.push([x[0] + '، ' + x[1], (e && e.message) ? e.message : 'تعذر الحفظ']);
+      }
     }
+    if (Object.keys(combinedPatch).length) queuePatchWrite(combinedPatch, true);
     state.imp = null;
-    state.impTxt = '';
-    state.msg = 'تم استيراد الطلاب المقبولين وحفظهم في السحابة';
-    queuePatchWrite(combinedPatch, true);
-    alert('أكواد دخول أولياء الأمور للطلاب المضافين:\n\n' + issuedCodes.join('\n'));
+    state.impTxt = failed.map(f => f[0]).join('\n');
+    if (failed.length) {
+      state.msg = '!تم إضافة ' + toAr(added.length) + ' طالب — وتعذّر إضافة ' + toAr(failed.length) + ': ' +
+        failed.map(f => f[0] + ' (' + f[1] + ')').join(' — ');
+    } else {
+      state.msg = 'تم استيراد ' + toAr(added.length) + ' طالباً وحفظهم في السحابة';
+    }
+    if (issuedCodes.length) alert('أكواد دخول أولياء الأمور للطلاب المضافين:\n\n' + issuedCodes.join('\n'));
     renderApp();
   } catch (err) {
     state.msg = '!' + err.message;
@@ -3864,7 +4016,7 @@ function renderAdminQRCards() {
       <div class="qr-cards-grid">
         ${ro.map(s => {
           const en = getEnr(s.id);
-          const qrSvg = generateLocalQRSVG(`${baseUrl}#seat-${en.seat}`, 104);
+          const qrSvg = generateLocalQRSVG(`${baseUrl}#parent-${en.seat}`, 104);
           return `
             <div class="qr-card-item">
               <div class="qr-card-info">
@@ -4103,11 +4255,9 @@ async function handleCreateStaffUser() {
       newUser.authUid = authUid;
       newUser.authEmail = staffLoginToEmail(login);
       delete newUser.pendingAuth;
-      const staffEntry = { id: login, role };
-      if (role === 'teacher') { staffEntry.subjId = Number(newUser.subjId || 1); staffEntry.classIds = classIdsMap(checkedClasses); }
       const auditPatch = buildAuditPatch('المستخدمون', 'إضافة ' + ROLE_TITLES[role], '—', name + ' (' + login + ')');
       state.msg = 'تم إنشاء حساب (' + name + ') في Firebase Auth بنجاح (سيُطلب منه تغيير كلمة المرور عند أول دخول)';
-      queuePatchWrite({ [`users/${userId}`]: newUser, [`staffIndex/${authUid}`]: staffEntry, ...auditPatch }, true);
+      queuePatchWrite({ [`users/${userId}`]: newUser, [`auth/${authUid}`]: role, ...auditPatch }, true);
     } catch (authErr) {
       if (authErr.message === 'EMAIL_EXISTS') {
         // اسم الدخول موجود في Auth (حساب قديم محذوف أو معلق) — نُنشئ هوية نسخة ونربطها
@@ -4124,14 +4274,11 @@ async function handleCreateStaffUser() {
           newUser.authEmail = linked.email;
           newUser.authRev = linked.rev;
           delete newUser.pendingAuth;
-          const staffEntry2 = { id: login, role };
-          if (role === 'teacher') { staffEntry2.subjId = Number(newUser.subjId || 1); staffEntry2.classIds = classIdsMap(checkedClasses); }
           const auditPatch2 = buildAuditPatch('المستخدمون', 'إضافة ' + ROLE_TITLES[role], '—', name + ' (' + login + ')');
           state.msg = 'تم إنشاء الحساب (' + name + ') بربط هوية جديدة في Firebase Auth';
           queuePatchWrite({
             [`users/${userId}`]: newUser,
-            [`loginAuth/${staffLoginKey(login)}`]: linked.email,
-            [`staffIndex/${linked.uid}`]: staffEntry2,
+            [`auth/${linked.uid}`]: role,
             ...auditPatch2
           }, true);
         } else {
@@ -4206,21 +4353,15 @@ async function handleResetUserPassword(uid) {
     u.authRev = created.rev;
     u.mustChangePw = true;
 
-    const staffEntry = { id: u.login, role: u.role };
-    if (u.role === 'teacher') {
-      staffEntry.subjId = Number(u.subjId || 1);
-      staffEntry.classIds = classIdsMap(u.classIds);
-    }
     const patch = {
       [`users/${u.id}/authUid`]: created.uid,
       [`users/${u.id}/authEmail`]: created.email,
       [`users/${u.id}/authRev`]: created.rev,
       [`users/${u.id}/mustChangePw`]: true,
-      [`loginAuth/${staffLoginKey(u.login)}`]: created.email,
-      [`staffIndex/${created.uid}`]: staffEntry,
+      [`auth/${created.uid}`]: u.role,
       ...buildAuditPatch('المستخدمون', 'إعادة تعيين كلمة المرور', u.login, 'تم')
     };
-    if (oldUid && oldUid !== created.uid) patch[`staffIndex/${oldUid}`] = null;
+    if (oldUid && oldUid !== created.uid) patch[`auth/${oldUid}`] = null;
     queuePatchWrite(patch, true);
 
     state.pwReveal = { login: u.login, name: u.name, password: tempPw };
@@ -4252,10 +4393,9 @@ function handleDeleteStaffUser(uid) {
 
     const patch = {
       [`users/${u.id}`]: null,
-      [`loginAuth/${staffLoginKey(u.login)}`]: null,
       ...buildAuditPatch('المستخدمون', 'حذف حساب مستخدم', u.login, 'محذوف')
     };
-    if (u.authUid) patch[`staffIndex/${u.authUid}`] = null;
+    if (u.authUid) patch[`auth/${u.authUid}`] = null;
 
     DB.users = DB.users.filter(x => String(x.id) !== String(u.id));
     queuePatchWrite(patch, true);
@@ -4699,6 +4839,7 @@ async function resetCloudSeed() {
 // =========================================================================
 function renderParentView() {
   const today = getToday();
+  const maxExcuseDate = addDays(today, 30);
   const s = getStu(P.sid);
   const allSubj = calcStudentAllSubjects(s.id);
   const e = getEnr(s.id);
@@ -4764,7 +4905,8 @@ function renderParentView() {
         <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:12px;">
           <div class="form-group">
             <label>تاريخ الغياب / الاستئذان</label>
-            <input id="par_exc_date" type="date" class="form-control" max="${today}" value="${today}">
+            <input id="par_exc_date" type="date" class="form-control" max="${maxExcuseDate}" value="${today}">
+            <div class="helper-text">استأذان مسبق: اختر يوماً قادماً (حتى ٣٠ يوماً) — أو يوماً سابقاً لتسجيل عذر غياب.</div>
           </div>
           <div class="form-group">
             <label>السبب</label>
@@ -4788,7 +4930,7 @@ function renderParentView() {
             <strong>حالة طلباتك السابقة:</strong>
             ${myReqs.map(r => `
               <div style="font-size:14.5px; margin-top:4px;">
-                • ${formatDateAr(r.date)} (${escapeHtml(r.reason)}):
+                • ${formatDateAr(r.date)}${r.date > today ? ' ' + statusBadge('استئذان مسبق', 'blue') : ''} (${escapeHtml(r.reason)}):
                 ${r.status === 'pending' ? statusBadge('قيد المراجعة', 'amber') : (r.status === 'approved' ? statusBadge('تم القبول ✓', 'green') : statusBadge('مرفوض', 'red'))}
               </div>
             `).join('')}
@@ -4799,24 +4941,33 @@ function renderParentView() {
   `;
 }
 
-// الملاحظتان ٣ و١٣: التحقق من التاريخ ضمن أيام الدراسة وعدم تجاوز اليوم ومنع تكرار الطلب لنفس اليوم
+// يوم دراسة متوقع في المستقبل: ليس الجمعة (الإجازة الأسبوعية)
+function isUpcomingSchoolDay(date) {
+  try { return new Date(date + 'T12:00:00+02:00').getDay() !== 5; } catch (e) { return false; }
+}
+
+// الملاحظتان ٣ و١٣: التحقق من التاريخ ضمن أيام الدراسة، مع السماح بالاستئذان المسبق حتى ٣٠ يوماً، ومنع تكرار الطلب
 async function handleParentSubmitExcuse() {
   try {
     assertCanWrite('parent_excuse');
     const today = getToday();
+    const maxExcuseDate = addDays(today, 30);
     const date = document.getElementById('par_exc_date').value;
     const reason = document.getElementById('par_exc_reason').value;
     const note = document.getElementById('par_exc_note').value.trim();
     if (!date) return;
 
-    if (date > today) {
-      state.msg = '!لا يمكن تقديم عذر لتاريخ مستقبلي';
+    if (date > maxExcuseDate) {
+      state.msg = '!لا يمكن تقديم استئذان لأكثر من ٣٠ يوماً مقدماً — اختر تاريخاً أقرب';
       renderApp();
       return;
     }
-    const isStudyDay = (DB.days || []).some(d => d.date === date);
+    const isStudyDay = (DB.days || []).some(d => d.date === date) ||
+      (date > today && isUpcomingSchoolDay(date));
     if (!isStudyDay) {
-      state.msg = '!التاريخ المختار ليس ضمن أيام الدراسة المسجلة في الفصل الدراسي';
+      state.msg = date > today
+        ? '!التاريخ المختار يوم جمعة (إجازة أسبوعية) — اختر يوم دراسة'
+        : '!التاريخ المختار ليس ضمن أيام الدراسة المسجلة في الفصل الدراسي';
       renderApp();
       return;
     }
@@ -4829,10 +4980,13 @@ async function handleParentSubmitExcuse() {
 
     DB.excuseReqs = DB.excuseReqs || [];
     const reqId = await allocateCloudSeq(1);
-    const reqObj = { id: reqId, sid: P.sid, date, reason, note, status: 'pending', createdAt: Date.now() };
+    const isAdvance = date > today;
+    const reqObj = { id: reqId, sid: P.sid, date, reason, note, status: 'pending', advance: isAdvance, createdAt: Date.now() };
     DB.excuseReqs.push(reqObj);
-    const auditPatch = buildAuditPatch('طلب عذر', stuName(P.sid) + ' — ' + date, '—', reason);
-    state.msg = 'تم إرسال طلب العذر إلى وكيل المرحلة بنجاح وسيتم الرد عليه قريباً.';
+    const auditPatch = buildAuditPatch(isAdvance ? 'استئذان مسبق' : 'طلب عذر', stuName(P.sid) + ' — ' + date, '—', reason);
+    state.msg = isAdvance
+      ? 'تم إرسال طلب الاستئذان المسبق إلى وكيل المرحلة بنجاح — سيُعتمد قبل يوم الغياب.'
+      : 'تم إرسال طلب العذر إلى وكيل المرحلة بنجاح وسيتم الرد عليه قريباً.';
     queuePatchWrite({ [`excuseReqs/${reqId}`]: reqObj, ...auditPatch }, true);
     renderApp();
   } catch (err) {
@@ -4881,6 +5035,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
+  applyParentSeatFromUrl();
   await initCloudDB();
   await tryRestoreSession();
   updateConnectionAndQueueUI();
