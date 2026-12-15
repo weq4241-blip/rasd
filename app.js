@@ -5392,15 +5392,14 @@ async function resetCloudSeed() {
 // =========================================================================
 // 7. بوابة ولي الأمر
 // =========================================================================
+// بوابة ولي الأمر: عرض فقط (ملف التصميم: ولي الأمر لا يُدخل شيئًا)
 function renderParentView() {
   const today = getToday();
-  const maxExcuseDate = addDays(today, 30);
   const s = getStu(P.sid);
   const allSubj = calcStudentAllSubjects(s.id);
   const e = getEnr(s.id);
   const a = absCount(s.id);
   const ls = (DB.rec || []).filter(r => r.sid == s.id && r.st !== 'حاضر').sort((x, y) => y.date.localeCompare(x.date)).slice(0, 8);
-  const myReqs = (DB.excuseReqs || []).filter(r => r.sid == s.id).slice().reverse();
 
   return `
     <div style="max-width:820px; margin:auto;">
@@ -5466,44 +5465,6 @@ function renderParentView() {
         </table>
       </div>
 
-      <div class="kpi-card" style="margin-top:20px; border-inline-start-color:var(--turquoise);">
-        <h2>📩 تقديم عذر غياب / طلب استئذان لإدارة المدرسة</h2>
-        <p class="helper-text" style="margin-bottom:10px;">يصل الطلب مباشرة إلى وكيل المرحلة لاعتماده وتحويل الغياب إلى «بعذر».</p>
-        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:12px;">
-          <div class="form-group">
-            <label>تاريخ الغياب / الاستئذان</label>
-            <input id="par_exc_date" type="date" class="form-control" max="${maxExcuseDate}" value="${today}">
-            <div class="helper-text">استأذان مسبق: اختر يوماً قادماً (حتى ٣٠ يوماً) — أو يوماً سابقاً لتسجيل عذر غياب.</div>
-          </div>
-          <div class="form-group">
-            <label>السبب</label>
-            <select id="par_exc_reason" class="form-control">
-              <option value="عذر طبي">عذر طبي</option>
-              <option value="مرض">مرض</option>
-              <option value="ظروف أسرية">ظروف أسرية</option>
-              <option value="أخرى">أخرى</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label>ملاحظة توضيحية (اختياري)</label>
-            <input id="par_exc_note" class="form-control" placeholder="مثال: زيارة طبيب الأسنان">
-          </div>
-        </div>
-        <div class="${state.msg && state.msg[0] === '!' ? 'error-msg' : 'ok-msg'}">${escapeHtml((state.msg || '').replace(/^!/, ''))}</div>
-        <button class="btn btn-primary" onclick="handleParentSubmitExcuse()">إرسال العذر إلى الوكيل</button>
-
-        ${myReqs.length ? `
-          <div style="margin-top:14px;">
-            <strong>حالة طلباتك السابقة:</strong>
-            ${myReqs.map(r => `
-              <div style="font-size:14.5px; margin-top:4px;">
-                • ${formatDateAr(r.date)}${r.date > today ? ' ' + statusBadge('استئذان مسبق', 'blue') : ''} (${escapeHtml(r.reason)}):
-                ${r.status === 'pending' ? statusBadge('قيد المراجعة', 'amber') : (r.status === 'approved' ? statusBadge('تم القبول ✓', 'green') : statusBadge('مرفوض', 'red'))}
-              </div>
-            `).join('')}
-          </div>
-        ` : ''}
-      </div>
     </div>
   `;
 }
