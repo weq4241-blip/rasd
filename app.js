@@ -5392,14 +5392,14 @@ function renderAdminAudit() {
     <h1>سجل العمليات (Audit Log)</h1>
     <p class="helper-text">آخر ${toAr(MAX_AUDIT_ENTRIES)} عملية تظهر مباشرة، والأقدم يُجمَّع في دفعة أرشيف واحدة عند كل تشغيل.
     الأرشفة تنظيم للعرض فقط — لا تُحذف ولا تُعدَّل أي عملية، وكل عملية تبقى محفوظة مرة واحدة.</p>
-    <div class="kpi-card" style="display:flex; gap:18px; flex-wrap:wrap; align-items:center; justify-content:space-between;">
-      <div style="display:flex; gap:18px; flex-wrap:wrap;">
+    <div class="kpi-card audit-summary" style="display:flex; gap:18px; flex-wrap:wrap; align-items:center; justify-content:space-between;">
+      <div class="audit-stats" style="display:flex; gap:18px; flex-wrap:wrap;">
         <div><div class="field-label">إجمالي العمليات</div><strong style="font-size:20px;">${toAr(allAudit.length)}</strong></div>
         <div><div class="field-label">عمليات مؤرشفة</div><strong style="font-size:20px;">${toAr(archivedInAudit)}</strong></div>
         <div><div class="field-label">عدد الدفعات</div><strong style="font-size:20px;">${toAr(batches.length)}</strong></div>
         <div><div class="field-label">مؤهلة الآن</div><strong style="font-size:20px;">${toAr(plan.fresh.length)}</strong></div>
       </div>
-      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <div class="audit-actions" style="display:flex; gap:8px; flex-wrap:wrap;">
         <button class="btn btn-primary" onclick="runAuditArchive()" ${plan.fresh.length ? '' : 'disabled'}>🗂️ أرشفة الآن</button>
         ${activeBatch ? `<button class="btn btn-secondary" onclick="state.auditBatch=null; state.auditPage=1; renderApp()">عرض كل العمليات</button>` : ''}
       </div>
