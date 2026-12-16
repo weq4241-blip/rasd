@@ -1304,22 +1304,24 @@ const ROLE_TITLES = {
   admin: 'مسؤول النظام'
 };
 
-// تلميح «اسحب» للجداول الأعرض من الشاشة على الموبايل فقط
+// الموبايل: كل جدول في الشاشة يتحول بطاقة لكل صف، وكل خانة معاها عنوانها من رأس الجدول
 function markScrollableTables() {
   try {
-    if (window.innerWidth > 640) return;
     const view = document.getElementById('main-view');
     if (!view) return;
-    // الجداول العادية على الموبايل: بطاقة لكل صف، وكل خانة معاها عنوانها من رأس الجدول
-    view.querySelectorAll('table.rasd-table').forEach(t => {
+    if (window.innerWidth > 640) return;
+    // كل الجداول بلا استثناء: شاشات + كشوف الطباعة
+    view.querySelectorAll('table').forEach(t => {
+      // جدول الرصد اليومي وجدول الدرجات لهم تصميم بطاقات خاص بهم
       if (t.classList.contains('cards-sm') || t.classList.contains('att-table')) return;
-      const ths = Array.from(t.querySelectorAll('thead tr:last-child th')).map(th => th.textContent.trim());
-      if (ths.length < 4) return;
+      const headRow = t.querySelector('thead tr:last-child');
+      const ths = headRow ? Array.from(headRow.children).map(th => th.textContent.trim()) : [];
       t.querySelectorAll('tbody tr').forEach(tr => {
         Array.from(tr.children).forEach((td, i) => {
           if (!td || td.tagName !== 'TD') return;
-          if (!td.hasAttribute('data-label') && ths[i]) td.setAttribute('data-label', ths[i]);
-          if (td.querySelector('.btn, button, select, input, a[href]')) td.setAttribute('data-wide', '1');
+          const span = parseInt(td.getAttribute('colspan') || '1', 10) || 1;
+          if (!td.hasAttribute('data-label') && span === 1 && ths[i]) td.setAttribute('data-label', ths[i]);
+          if (span > 1 || td.querySelector('.btn, button, select, input, textarea, a[href]')) td.setAttribute('data-wide', '1');
         });
       });
       t.classList.add('m-cards');
@@ -1361,7 +1363,51 @@ function toggleHeaderDropdown(e) {
   if (!menu) return;
   const isOpen = menu.classList.toggle('open');
   if (btn) btn.setAttribute('aria-expanded', String(isOpen));
+  if (isOpen) positionHeaderDropdown();
 }
+
+// قائمة المستخدم: تفضل جوه الشاشة على أي مقاس (الموبايل بتلفّ الترويسة فينزل الزر تحت)
+function positionHeaderDropdown() {
+  const menu = document.getElementById('header-dropdown-menu');
+  const btn = document.getElementById('header-dropdown-btn');
+  if (!menu || !btn || !menu.classList.contains('open')) return;
+  // نرجع القائمة لموضعها الطبيعي أولاً حتى نقيسه من جديد
+  menu.style.position = '';
+  menu.style.left = '';
+  menu.style.right = '';
+  menu.style.top = '';
+  menu.style.width = '';
+  menu.style.minWidth = '';
+  menu.style.maxHeight = '';
+  menu.style.overflowY = '';
+
+  const pad = 10;
+  const vw = document.documentElement.clientWidth || window.innerWidth;
+  const vh = window.innerHeight;
+  let r = menu.getBoundingClientRect();
+
+  if (r.right > vw - pad || r.left < pad) {
+    const w = Math.min(Math.max(r.width, 200), vw - pad * 2);
+    const left = Math.min(Math.max(r.left, pad), Math.max(pad, vw - pad - w));
+    menu.style.position = 'fixed';
+    menu.style.left = left + 'px';
+    menu.style.right = 'auto';
+    menu.style.top = Math.min(r.top, Math.max(pad, vh - 160)) + 'px';
+    menu.style.width = w + 'px';
+    menu.style.minWidth = '0';
+    r = menu.getBoundingClientRect();
+  }
+
+  if (r.bottom > vh - pad) {
+    menu.style.maxHeight = Math.max(160, vh - r.top - pad) + 'px';
+    menu.style.overflowY = 'auto';
+  }
+}
+
+window.addEventListener('resize', () => {
+  const menu = document.getElementById('header-dropdown-menu');
+  if (menu && menu.classList.contains('open')) positionHeaderDropdown();
+});
 
 function closeHeaderDropdown() {
   const menu = document.getElementById('header-dropdown-menu');

@@ -370,6 +370,8 @@ label, .field-label {
   left: 0;
   top: calc(100% + 6px);
   min-width: 230px;
+  max-width: calc(100vw - 20px);
+  overscroll-behavior: contain;
   background: var(--white);
   border: 1.5px solid var(--border);
   border-radius: 10px;
@@ -382,7 +384,7 @@ label, .field-label {
 }
 .dropdown-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   width: 100%;
   padding: 10px 12px;
@@ -394,7 +396,11 @@ label, .field-label {
   text-align: right;
   border-radius: 7px;
   cursor: pointer;
+  white-space: normal;
+  word-break: break-word;
 }
+.dropdown-item .nav-icon { flex: 0 0 auto; margin-top: 2px; }
+.dropdown-item > span:last-child { flex: 1 1 auto; min-width: 0; }
 .dropdown-item:hover, .dropdown-item:focus {
   background: #eef6f8;
   outline: none;
@@ -762,12 +768,12 @@ tr.row-focused { background-color: #eaf7f6 !important; outline: 2px solid var(--
   html, body { max-width: 100%; overflow-x: hidden; }
   .page-body { padding: 12px 12px 28px; }
   .table-card { overflow-x: visible; }
-  .table-card > table.rasd-table.m-cards { min-width: 0; }
+  .table-card > table.m-cards { min-width: 0; }
 
-  table.rasd-table.m-cards { display: block; width: 100%; min-width: 0; }
-  table.rasd-table.m-cards thead { display: none; }
-  table.rasd-table.m-cards tbody { display: block; }
-  table.rasd-table.m-cards tbody tr {
+  table.m-cards { display: block; width: 100%; min-width: 0; }
+  table.m-cards thead { display: none; }
+  table.m-cards tbody { display: block; }
+  table.m-cards tbody tr {
     display: block;
     border: 1px solid #e0eaef;
     border-radius: 10px;
@@ -775,7 +781,7 @@ tr.row-focused { background-color: #eaf7f6 !important; outline: 2px solid var(--
     margin: 0 0 10px;
     background: var(--white);
   }
-  table.rasd-table.m-cards tbody td {
+  table.m-cards tbody td {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -786,7 +792,7 @@ tr.row-focused { background-color: #eaf7f6 !important; outline: 2px solid var(--
     font-size: 15px;
     word-break: break-word;
   }
-  table.rasd-table.m-cards tbody td::before {
+  table.m-cards tbody td::before {
     content: attr(data-label);
     flex: 0 0 auto;
     min-width: 96px;
@@ -794,22 +800,30 @@ tr.row-focused { background-color: #eaf7f6 !important; outline: 2px solid var(--
     font-weight: 700;
     color: var(--text-muted);
   }
-  table.rasd-table.m-cards tbody td:first-child {
+  table.m-cards tbody td:first-child {
     font-size: 16.5px;
     border-bottom: 1px dashed #e6eef2;
     padding-bottom: 6px;
     margin-bottom: 4px;
   }
-  table.rasd-table.m-cards tbody td:first-child::before { display: none; }
-  table.rasd-table.m-cards tbody td[data-wide] { display: block; padding-top: 6px; }
-  table.rasd-table.m-cards tbody td[data-wide]::before { display: block; margin-bottom: 4px; }
-  table.rasd-table.m-cards tbody td[colspan] { display: block; text-align: center; }
-  table.rasd-table.m-cards tbody td[colspan]::before { display: none; }
-  table.rasd-table.m-cards tbody td select,
-  table.rasd-table.m-cards tbody td input[type="text"],
-  table.rasd-table.m-cards tbody td input[type="number"] { width: 100% !important; max-width: 100%; }
-  table.rasd-table.m-cards tbody td .btn { flex: 0 0 auto; justify-content: center; }
+  table.m-cards tbody td:first-child::before { display: none; }
+  table.m-cards tbody td[data-wide] { display: block; padding-top: 6px; }
+  table.m-cards tbody td[data-wide]::before { display: block; margin-bottom: 4px; }
+  table.m-cards tbody td[colspan] { display: block; text-align: center; }
+  table.m-cards tbody td[colspan]::before { display: none; }
+  table.m-cards tbody td select,
+  table.m-cards tbody td input[type="text"],
+  table.m-cards tbody td input[type="number"] { width: 100% !important; max-width: 100%; }
+  table.m-cards tbody td .btn { flex: 0 0 auto; justify-content: center; }
   .scroll-hint { display: none !important; }
+
+  /* الكشوف المطبوعة: على الشاشة بطاقات مقروءة، والطباعة كما هي */
+  .print-sheet { padding: 10px; border-radius: 8px; }
+  .print-sheet > div { overflow-x: visible !important; }
+  .print-sheet table.m-cards { margin-top: 10px; }
+  .print-sheet table.m-cards tbody td { border: none; }
+  .print-sheet table.m-cards tbody tr { border-color: #c8d6de; }
+  .print-sheet .sig-row { flex-wrap: wrap; gap: 10px; text-align: center; }
 
   /* ملخص سجل العمليات: شبكة عمودين بدل سطر مضغوط */
   .audit-summary { align-items: stretch !important; }
