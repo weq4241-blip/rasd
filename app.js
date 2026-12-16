@@ -1310,6 +1310,20 @@ function markScrollableTables() {
     if (window.innerWidth > 640) return;
     const view = document.getElementById('main-view');
     if (!view) return;
+    // الجداول العادية على الموبايل: بطاقة لكل صف، وكل خانة معاها عنوانها من رأس الجدول
+    view.querySelectorAll('table.rasd-table').forEach(t => {
+      if (t.classList.contains('cards-sm') || t.classList.contains('att-table')) return;
+      const ths = Array.from(t.querySelectorAll('thead tr:last-child th')).map(th => th.textContent.trim());
+      if (ths.length < 4) return;
+      t.querySelectorAll('tbody tr').forEach(tr => {
+        Array.from(tr.children).forEach((td, i) => {
+          if (!td || td.tagName !== 'TD') return;
+          if (!td.hasAttribute('data-label') && ths[i]) td.setAttribute('data-label', ths[i]);
+          if (td.querySelector('.btn, button, select, input, a[href]')) td.setAttribute('data-wide', '1');
+        });
+      });
+      t.classList.add('m-cards');
+    });
     view.querySelectorAll('table').forEach(t => {
       let el = t.parentElement;
       while (el && el !== view) {

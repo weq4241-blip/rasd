@@ -665,9 +665,18 @@ tr.row-focused { background-color: #eaf7f6 !important; outline: 2px solid var(--
     top: 0;
     right: 0;
     bottom: 0;
+    width: min(85vw, 320px);
+    max-width: 90vw;
+    max-height: 100vh;
+    max-height: 100dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
     transform: translateX(100%);
     box-shadow: -8px 0 24px rgba(18, 40, 58, 0.35);
   }
+  .sidebar.open { max-height: 100vh; max-height: 100dvh; }
+  .sidebar .nav-item, .sidebar .nav-group-title { white-space: normal; word-break: break-word; }
   .sidebar.open {
     transform: translateX(0);
   }
@@ -745,6 +754,61 @@ tr.row-focused { background-color: #eaf7f6 !important; outline: 2px solid var(--
   table.cards-sm td[data-col="avg"] { grid-column: 2; grid-row: 2; justify-content: flex-end; }
   table.cards-sm td[data-col="grade"] { grid-column: 1 / -1; grid-row: 3; }
   table.cards-sm .grade-input { width: 88px !important; min-height: 36px !important; }
+}
+
+/* الموبايل: لا تمرير أفقي للصفحة، والجداول العادية تتحول بطاقات */
+@media screen and (max-width: 640px) {
+  html, body { max-width: 100%; overflow-x: hidden; }
+  .page-body { padding: 12px 12px 28px; }
+  .table-card { overflow-x: visible; }
+  .table-card > table.rasd-table.m-cards { min-width: 0; }
+
+  table.rasd-table.m-cards { display: block; width: 100%; min-width: 0; }
+  table.rasd-table.m-cards thead { display: none; }
+  table.rasd-table.m-cards tbody { display: block; }
+  table.rasd-table.m-cards tbody tr {
+    display: block;
+    border: 1px solid #e0eaef;
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin: 0 0 10px;
+    background: var(--white);
+  }
+  table.rasd-table.m-cards tbody td {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 0;
+    border: none;
+    height: auto;
+    white-space: normal;
+    font-size: 15px;
+    word-break: break-word;
+  }
+  table.rasd-table.m-cards tbody td::before {
+    content: attr(data-label);
+    flex: 0 0 auto;
+    min-width: 96px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-muted);
+  }
+  table.rasd-table.m-cards tbody td:first-child {
+    font-size: 16.5px;
+    border-bottom: 1px dashed #e6eef2;
+    padding-bottom: 6px;
+    margin-bottom: 4px;
+  }
+  table.rasd-table.m-cards tbody td:first-child::before { display: none; }
+  table.rasd-table.m-cards tbody td[data-wide] { display: block; padding-top: 6px; }
+  table.rasd-table.m-cards tbody td[data-wide]::before { display: block; margin-bottom: 4px; }
+  table.rasd-table.m-cards tbody td[colspan] { display: block; text-align: center; }
+  table.rasd-table.m-cards tbody td[colspan]::before { display: none; }
+  table.rasd-table.m-cards tbody td select,
+  table.rasd-table.m-cards tbody td input[type="text"],
+  table.rasd-table.m-cards tbody td input[type="number"] { width: 100% !important; max-width: 100%; }
+  table.rasd-table.m-cards tbody td .btn { flex: 1 1 auto; justify-content: center; }
+  .scroll-hint { display: none !important; }
 }
 
 /* حالة التعارض في المزامنة */
