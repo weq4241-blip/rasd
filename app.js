@@ -4269,6 +4269,7 @@ function renderManagerDashboard() {
   const maxLine = Math.max(...mon.map(m => m.v), 1);
 
   return `
+    ${renderHomeAlertBar()}
     <h1>مؤشرات ${escapeHtml(DB.set.schoolName || 'المدرسة')}</h1>
     <p class="helper-text">صورة واحدة للمدير: نسبة الغياب، والمتوسطات، واكتمال الرصد، والفصول التي تحتاج متابعة.</p>
 
