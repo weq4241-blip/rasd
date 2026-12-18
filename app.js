@@ -1309,6 +1309,15 @@ const VIEW_TITLES = {
   reopen_reqs: 'طلبات إعادة الفتح'
 };
 
+// شاشات تُفتح من البطاقات وليست في القائمة الجانبية — لا تُستبدل بالرئيسية عند الرسم
+const EXTRA_VIEWS = {
+  teacher: [],
+  agent: ['reopen_reqs'],
+  manager: [],
+  admin: [],
+  parent: []
+};
+
 // الموبايل: كل جدول في الشاشة يتحول بطاقة لكل صف، وكل خانة معاها عنوانها من رأس الجدول
 function markScrollableTables() {
   try {
@@ -1486,7 +1495,8 @@ function renderApp() {
   const role = P ? 'parent' : U.role;
   const groups = navGroups(role);
   const items = flatNav(role);
-  if (!items.some(i => i.id === currentView)) currentView = firstView(role);
+  const extras = EXTRA_VIEWS[role] || [];
+  if (!items.some(i => i.id === currentView) && extras.indexOf(currentView) === -1) currentView = firstView(role);
 
   document.getElementById('sidebar-menu').innerHTML = groups.map(g => {
     const kids = g.children || [];
@@ -3890,7 +3900,7 @@ function renderAgentHomeInner() {
       <div class="kpi-card" style="border-inline-start-color: var(--teal-dark);">
         <div class="field-label">نسبة الغياب في المرحلة</div>
         <div class="kpi-value">٪${stN ? fmtDec(ab / stN * 100) : '—'}</div>
-        <div class="helper-text">${stN ? 'من ' + toAr(stN) + ' طالباً في ' + toAr(closedClasses.length) + ' فصلاً مرصوداً اليوم' : 'لم يُرصد أي فصل اليوم بعد'}</div>
+        <div class="helper-text">${stN ? 'من ' + toAr(stN) + ' طالباً في ' + (closedClasses.length === 1 ? 'فصل واحد' : toAr(closedClasses.length) + ' فصلاً') + ' مرصوداً اليوم' : 'لم يُرصد أي فصل اليوم بعد'}</div>
       </div>
 
       <div class="kpi-card" style="border-inline-start-color: var(--red);">
