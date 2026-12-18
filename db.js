@@ -1448,6 +1448,18 @@ async function cloudPut(path, value) {
 
 // دخول ولي الأمر: رقم الجلوس + الكود، والتحقق من الـhash على السيرفر عبر كتابة parentIndex
 async function parentCloudLogin(seat, code) {
+  // جلسة ولي الأمر جلسة مستقلة تماماً: لا تُكتب parentIndex أبداً على جلسة موظف،
+  // وإلا اعتُبر حساب الموظف ولي أمر لاحقاً ومُنع من الدخول.
+  if (!AUTH_SESSION.idToken || !AUTH_SESSION.isAnonymous) {
+    AUTH_SESSION = { idToken: null, refreshToken: null, uid: null, email: null, expiresAt: 0, isAnonymous: false };
+    await idbClearSession();
+    try {
+      await firebaseSignInAnonymous();
+    } catch (e) {
+      return { ok: false, reason: 'no_session' };
+    }
+    if (!AUTH_SESSION.idToken || !AUTH_SESSION.isAnonymous) return { ok: false, reason: 'no_session' };
+  }
   const idx = await cloudGet(`seatIndex/${encodeURIComponent(seat)}.json`);
   if (!idx || idx.sid == null || idx.pid == null || !idx.pkey) return { ok: false, reason: 'not_found' };
   let salt = await cloudGet(`parents/${encodeURIComponent(idx.pkey)}/salt.json`);
@@ -1742,7 +1754,8 @@ async function initCloudDB() {
   }
 
   // جلسة ولي أمر: بياناته فقط بالـquery (قواعد الأمان تمنع قراءة القاعدة كلها)
-  if (AUTH_SESSION.uid) {
+  // الشرط isAnonymous ضروري: سجل parentIndex قديم على حساب موظف لا يحوّله إلى ولي أمر
+  if (AUTH_SESSION.uid && AUTH_SESSION.isAnonymous) {
     const pi = await cloudGet(`parentIndex/${encodeURIComponent(AUTH_SESSION.uid)}.json`);
     if (pi && pi.sid != null) {
       try {
