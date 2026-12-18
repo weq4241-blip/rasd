@@ -1507,6 +1507,18 @@ function renderApp() {
       <span>${escapeHtml(kids[0].label)}</span>
     </div>`;
     }
+    // مجموعة تبدأ بالرئيسية: عنوان المجموعة نفسه هو بند «الرئيسية» (بلا بند مكرر)
+    if (kids[0].id === 'home') {
+      return `
+    <div class="nav-item ${currentView === 'home' ? 'active' : ''}" onclick="goView('home')">
+      <span class="nav-icon">${iconSvg(g.icon)}</span>
+      <span>${escapeHtml(g.label)}</span>
+    </div>
+    ${kids.slice(1).map(k => `
+      <div class="nav-item nav-sub ${currentView === k.id ? 'active' : ''}" onclick="goView('${k.id}')">
+        <span>${escapeHtml(k.label)}</span>
+      </div>`).join('')}`;
+    }
     return `
     <div class="nav-group">
       <div class="nav-group-title">
