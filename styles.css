@@ -838,3 +838,10 @@ tr.row-focused { background-color: #eaf7f6 !important; outline: 2px solid var(--
 
 /* تلميح السحب للجداول العريضة: يظهر على الموبايل فقط وعند الحاجة */
 @media (min-width: 641px) { .scroll-hint { display: none; } }
+
+/* الرئيسية الموحّدة: شريط التنبيه المجمّع وأزرار الاختصار */
+.home-alert { align-items: flex-start; }
+.home-alert .btn { min-height: 40px; }
+.quick-actions { display: flex; gap: 10px; flex-wrap: wrap; margin: 6px 0 4px; }
+.quick-actions .btn { min-height: 44px; }
+@media print { .quick-actions, .home-alert { display: none !important; } }

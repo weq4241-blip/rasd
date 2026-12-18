@@ -1201,7 +1201,7 @@ const NAV_CONFIG = {
       { id: 'home', label: 'الرئيسية' }
     ] },
     { id: 'g_daily', label: 'الرصد اليومي', icon: 'check', children: [
-      { id: 'daily', label: 'الرصد اليومي والحصص' },
+      { id: 'daily', label: 'الرصد اليومي' },
       { id: 'qrscan', label: 'رصد سريع بالكود / QR' }
     ] },
     { id: 'g_grades', label: 'الدرجات', icon: 'pencil', children: [
@@ -1221,10 +1221,10 @@ const NAV_CONFIG = {
       { id: 'home', label: 'الرئيسية' }
     ] },
     { id: 'g_daily', label: 'الرصد اليومي', icon: 'check', children: [
-      { id: 'days', label: 'أيام الدراسة' },
-      { id: 'grades', label: 'الدرجات (تعديل)' }
+      { id: 'days', label: 'الرصد اليومي (أيام الدراسة)' }
     ] },
     { id: 'g_grades', label: 'الدرجات', icon: 'pencil', children: [
+      { id: 'grades', label: 'رصد الدرجات (تعديل)' },
       { id: 'control', label: 'شيت الكنترول المجمع' }
     ] },
     { id: 'g_reports', label: 'التقارير', icon: 'chart', children: [
@@ -1239,8 +1239,7 @@ const NAV_CONFIG = {
   ],
   manager: [
     { id: 'g_home', label: 'الرئيسية', icon: 'home', children: [
-      { id: 'home', label: 'لوحة المؤشرات' },
-      { id: 'notices', label: 'التعميمات الإدارية' }
+      { id: 'home', label: 'لوحة المؤشرات' }
     ] },
     { id: 'g_daily', label: 'الرصد اليومي', icon: 'check', children: [
       { id: 'rpt', label: 'المتكررون والتدخل المبكر' }
@@ -1259,6 +1258,7 @@ const NAV_CONFIG = {
   ],
   admin: [
     { id: 'g_home', label: 'الرئيسية', icon: 'home', children: [
+      { id: 'home', label: 'الرئيسية' },
       { id: 'stu', label: 'الفصول والطلاب' }
     ] },
     { id: 'g_daily', label: 'الرصد اليومي', icon: 'check', children: [
@@ -1302,6 +1302,11 @@ const ROLE_TITLES = {
   agent: 'وكيل المرحلة',
   manager: 'مدير المدرسة',
   admin: 'مسؤول النظام'
+};
+
+// شاشات تُفتح من بطاقات الرئيسية ولا تظهر في القائمة الجانبية — تحتاج عنوانًا للترويسة
+const VIEW_TITLES = {
+  reopen_reqs: 'طلبات إعادة الفتح'
 };
 
 // الموبايل: كل جدول في الشاشة يتحول بطاقة لكل صف، وكل خانة معاها عنوانها من رأس الجدول
@@ -1489,7 +1494,7 @@ function renderApp() {
       return `
     <div class="nav-item ${currentView === kids[0].id ? 'active' : ''}" onclick="goView('${kids[0].id}')">
       <span class="nav-icon">${iconSvg(g.icon)}</span>
-      <span>${escapeHtml(g.label)}</span>
+      <span>${escapeHtml(kids[0].label)}</span>
     </div>`;
     }
     return `
@@ -1531,7 +1536,8 @@ function renderApp() {
   }
 
   const activeItem = items.find(i => i.id === currentView);
-  document.getElementById('breadcrumb').textContent = `رصد › ${activeItem ? activeItem.label : ''}`;
+  document.getElementById('breadcrumb').textContent = `رصد › ${activeItem ? activeItem.label : (VIEW_TITLES[currentView] || '')}`;
+  updateRoleStatusChip();
 
   const viewEl = document.getElementById('main-view');
   if (P) {
@@ -1547,9 +1553,9 @@ function renderApp() {
 
   const viewsMap = {
     teacher: { home: renderTeacherHome, daily: renderTeacherDaily, qrscan: renderTeacherQRScanner, grades: renderTeacherGrades, honors: renderHonorsAndCertificates, reports: renderTeacherReports, tpl: renderTeacherTemplates },
-    agent: { home: renderAgentHome, days: renderStudyDays, grades: renderTeacherGrades, control: renderMasterControlSheet, rep: renderBranchReport, rpt: renderRepeatedAbsences, cfg: renderWeightsConfig, tpl: renderTeacherTemplates },
+    agent: { home: renderAgentHome, days: renderStudyDays, grades: renderTeacherGrades, control: renderMasterControlSheet, rep: renderBranchReport, rpt: renderRepeatedAbsences, cfg: renderWeightsConfig, tpl: renderTeacherTemplates, reopen_reqs: renderReopenRequestsScreen },
     manager: { home: renderManagerDashboard, control: renderMasterControlSheet, honors: renderHonorsAndCertificates, rep: renderBranchReport, rpt: renderRepeatedAbsences, notices: renderManagerNotices, tpl: renderTeacherTemplates },
-    admin: { stu: renderAdminStudents, archive_stu: renderAdminArchivedStudents, qrcards: renderAdminQRCards, staff: renderAdminStaff, grades: renderTeacherGrades, school: renderAdminSchoolSettings, reopen: renderAdminReopenDay, audit: renderAdminAudit, bak: renderAdminBackup }
+    admin: { home: renderAdminHome, stu: renderAdminStudents, archive_stu: renderAdminArchivedStudents, qrcards: renderAdminQRCards, staff: renderAdminStaff, grades: renderTeacherGrades, school: renderAdminSchoolSettings, reopen: renderAdminReopenDay, audit: renderAdminAudit, bak: renderAdminBackup }
   };
 
   viewEl.innerHTML = viewsMap[U.role][currentView]();
@@ -1687,23 +1693,135 @@ const STATUS_BADGE = { 'حاضر': 'green', 'غائب': 'red', 'متأخر': 'am
 const REASONS_LIST = ['مرض', 'عذر طبي', 'ظروف أسرية', 'أخرى'];
 
 // =========================================================================
+// 2-ب. الرئيسية الموحّدة: شريط التنبيه + شارة الترويسة + ملخص خانات الدرجات
+// =========================================================================
+
+// شارة الترويسة حسب الدور: طلبات إعادة الفتح للوكيل، وآخر نسخة احتياطية لمسؤول النظام
+function updateRoleStatusChip() {
+  const el = document.getElementById('role-status-chip');
+  if (!el) return;
+  let txt = '';
+  let cls = 'sync-badge sync-ok';
+  if (!P && U && U.role === 'agent') {
+    const n = (DB.reopenReqs || []).filter(r => r && r.status === 'pending').length;
+    if (n) txt = '📨 طلبات إعادة فتح: ' + toAr(n);
+  } else if (!P && U && U.role === 'admin') {
+    const bd = backupDueInfo();
+    txt = bd.last ? '🗄️ آخر نسخة احتياطية: منذ ' + toAr(bd.days) + ' يوماً' : '🗄️ لا نسخة احتياطية بعد';
+    cls = 'sync-badge ' + (bd.due ? 'sync-conflict' : 'sync-ok');
+  }
+  if (txt) {
+    el.textContent = txt;
+    el.className = cls;
+    el.style.display = 'inline-flex';
+    el.style.alignItems = 'center';
+  } else {
+    el.style.display = 'none';
+  }
+}
+
+// بنود شريط التنبيه الموحّد أعلى الرئيسية: طلبات إعادة فتح معلقة، نسخة احتياطية متأخرة، فصول لم تُرصد
+function homeAlertItems() {
+  if (!U || U.role === 'parent') return [];
+  const today = getToday();
+  const items = [];
+  const pend = (DB.reopenReqs || []).filter(r => r && r.status === 'pending');
+  if (canDecideReopen() && pend.length) {
+    items.push({
+      icon: '📨',
+      text: 'طلبات إعادة فتح معلقة: ' + toAr(pend.length),
+      btn: 'راجع الطلبات',
+      action: U.role === 'admin' ? "goView('reopen')" : "goView('reopen_reqs')"
+    });
+  }
+  if (U.role === 'admin') {
+    const bd = backupDueInfo();
+    if (bd.due) {
+      items.push({
+        icon: '🗄️',
+        text: bd.last ? 'نسخة احتياطية متأخرة — آخر نسخة منذ ' + toAr(bd.days) + ' يوماً' : 'لم تُؤخذ نسخة احتياطية بعد',
+        btn: 'أخذ نسخة الآن',
+        action: 'downloadJSONBackup()'
+      });
+    }
+  }
+  if (U.role !== 'admin') {
+    const cls = U.role === 'teacher' ? allowedClassesForUser() : (DB.classes || []);
+    const open = cls.filter(c => !isClassClosed(c.id, today));
+    if (open.length) {
+      items.push({
+        icon: '🕒',
+        text: 'فصول لم تُرصد اليوم: ' + toAr(open.length) + ' — ' + open.map(c => 'فصل ' + toAr(c.name)).join('، '),
+        btn: U.role === 'teacher' ? 'ابدأ الرصد' : 'متابعة الرصد',
+        action: U.role === 'teacher' ? ("goView('daily', " + open[0].id + ")") : "goView('rep')"
+      });
+    }
+  }
+  return items;
+}
+
+function renderHomeAlertBar() {
+  const items = homeAlertItems();
+  if (!items.length) return '';
+  return `
+    <div class="notice-banner home-alert no-print">
+      <div style="display:flex; flex-direction:column; gap:6px;">
+        ${items.map(i => `<div style="font-size:15.5px; font-weight:700; color:var(--navy);">${i.icon} ${escapeHtml(i.text)}</div>`).join('')}
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        ${items.map(i => `<button class="btn btn-primary btn-sm" onclick="${i.action}">${escapeHtml(i.btn)}</button>`).join('')}
+      </div>
+    </div>`;
+}
+
+// الخانات المفتوحة الناقصة عند المعلم: كل فصوله × كل المكوّنات المُدخلة يدويًا × الأسابيع المفتوحة
+// (المواظبة والسلوك مشتقة من الغياب فلا تُدخل يدويًا، والخانة المنتهية تُستثنى)
+function teacherOpenGradeCells() {
+  const myClasses = allowedClassesForUser();
+  const mySubjId = U.subjId || 1;
+  const out = [];
+  myClasses.forEach(c => {
+    (DB.types || []).forEach(t => {
+      if (Number(t.id) === 2) return;
+      const wks = Number(t.id) === 1 ? [1, 2, 3, 4] : [1];
+      wks.forEach(wk => {
+        if ((DB.gradeClose || {})[gradeCellKey(c.id, mySubjId, t.id, wk)]) return;
+        const m = missingGradesFor(c.id, mySubjId, t.id, wk);
+        if (m.missing > 0) {
+          out.push({ cid: Number(c.id), cName: c.name, tid: Number(t.id), tName: t.name, wk, missing: m.missing, total: m.total });
+        }
+      });
+    });
+  });
+  out.sort((a, b) => b.missing - a.missing);
+  return out;
+}
+
+function openFirstMissingGradeCell() {
+  const cells = teacherOpenGradeCells();
+  if (!cells.length) { goView('grades'); return; }
+  const c = cells[0];
+  state.cid = c.cid;
+  state.tid = c.tid;
+  state.wk = c.wk;
+  goView('grades');
+}
+
+// =========================================================================
 // 3. شاشات المعلم
 // =========================================================================
 function renderTeacherHome() {
   const today = getToday();
   const myClasses = allowedClassesForUser();
   const pend = myClasses.find(c => !isClassClosed(c.id, today));
-  const ro = myClasses.length ? roster(state.cid) : [];
   const mySubjId = U.subjId || 1;
-  const gradeHomeWk = 4;
-  const missInfo = missingGradesFor(state.cid, mySubjId, 1, gradeHomeWk);
-  const miss = missInfo.missing;
-  const gradeHomeRec = (DB.gradeClose || {})[gradeCellKey(state.cid, mySubjId, 1, gradeHomeWk)] || null;
-  const gradeHomeState = { wk: gradeHomeWk, rec: gradeHomeRec };
+  const gradeCells = teacherOpenGradeCells();
+  const missTotal = gradeCells.reduce((s, c) => s + c.missing, 0);
+  const firstCell = gradeCells[0] || null;
   const atRisk = detectAtRiskStudents().slice(0, 4);
 
   return `
-    ${renderActiveNoticesBanner()}
+    ${renderHomeAlertBar()}
     <div>
       <h1>فصول اليوم — مادة ${escapeHtml(getSubj(mySubjId).name)}</h1>
       <p class="helper-text">${formatDateAr(today)} — ما الذي عليّ الآن؟</p>
@@ -1725,15 +1843,15 @@ function renderTeacherHome() {
         ` : `<div class="kpi-value" style="font-size:24px;">✓ ${myClasses.length ? 'اكتمل رصد الفصول' : 'لا توجد فصول'}</div>`}
       </div>
 
-      <div class="kpi-card" style="border-inline-start-color:${gradeHomeState.rec ? 'var(--green)' : 'var(--turquoise)'};">
-        <div class="field-label">إدخال الدرجات (${escapeHtml(getSubj(mySubjId).name)}) — التقييم الأسبوعي (${toAr(gradeHomeState.wk)}) — فصل ${escapeHtml(toAr((getCls(state.cid) || {}).name || '—'))}</div>
-        ${gradeHomeState.rec
-          ? `<div class="kpi-value" style="font-size:22px; color:var(--green);">✓ اكتمل إدخال الدرجات</div>
-             <div class="helper-text">أنهاها: ${escapeHtml(gradeHomeState.rec.by || '—')} — بتاريخ ${escapeHtml(formatDateAr(gradeHomeState.rec.at || ''))}</div>
-             <button class="btn btn-secondary" style="width:100%; margin-top:8px;" onclick="goView('grades')">عرض الخانة</button>`
-          : `<div class="kpi-value" style="font-size:22px;">⏳ إدخال الدرجات جارٍ</div>
-             <div class="helper-text">لم يُسجَّل الانتهاء من هذه الخانة بعد${miss > 0 ? ' — ' + toAr(miss) + ' خانة لم تُرصد' : ''}</div>
-             <button class="btn btn-primary" style="width:100%; margin-top:8px;" ${!myClasses.length ? 'disabled' : ''} onclick="goView('grades')">متابعة إدخال الدرجات</button>`}
+      <div class="kpi-card" style="border-inline-start-color:${missTotal ? 'var(--amber)' : 'var(--green)'};">
+        <div class="field-label">إدخال الدرجات (${escapeHtml(getSubj(mySubjId).name)}) — كل فصولك والخانات المفتوحة</div>
+        ${missTotal
+          ? `<div class="kpi-value" style="font-size:26px;">الخانات الناقصة: ${toAr(missTotal)}</div>
+             <div class="helper-text">موزّعة على ${toAr(gradeCells.length)} خانة مفتوحة — الأقرب: ${escapeHtml(firstCell.tName)}${firstCell.tid === 1 ? ' — الأسبوع ' + toAr(firstCell.wk) : ''} — فصل ${escapeHtml(toAr(firstCell.cName))}</div>
+             <button class="btn btn-primary" style="width:100%; margin-top:8px;" ${!myClasses.length ? 'disabled' : ''} onclick="openFirstMissingGradeCell()">متابعة إدخال الدرجات</button>`
+          : `<div class="kpi-value" style="font-size:24px; color:var(--green);">✓ لا خانات ناقصة</div>
+             <div class="helper-text">كل الخانات المفتوحة في فصولك مكتملة</div>
+             <button class="btn btn-secondary" style="width:100%; margin-top:8px;" ${!myClasses.length ? 'disabled' : ''} onclick="goView('grades')">عرض الدرجات</button>`}
       </div>
 
       <div class="kpi-card" style="border-inline-start-color: var(--amber);">
@@ -1742,6 +1860,12 @@ function renderTeacherHome() {
           ${atRisk.map(x => `<div style="font-size:14.5px; margin-bottom:4px;"><strong>${escapeHtml(x.s.name)}</strong> — <span style="color:var(--red);">${escapeHtml(x.reasons.join(' + '))}</span></div>`).join('') || '<div class="helper-text">جميع الطلاب في المستوى الآمن</div>'}
         </div>
       </div>
+    </div>
+
+    <div class="quick-actions no-print">
+      <button class="btn btn-primary" onclick="goView('grades')">رصد الدرجات</button>
+      <button class="btn btn-secondary" onclick="goView('reports')">الكشوف والتقارير الرسمية</button>
+      <button class="btn btn-secondary" onclick="goView('tpl')">قوالب المخرجات</button>
     </div>
 
     <div class="table-card">
@@ -3698,33 +3822,98 @@ async function handleGenerateStudyDays() {
 }
 
 function renderAgentHome() {
-  return renderPendingReopenRequests() + renderAgentHomeInner();
+  return renderAgentHomeInner();
 }
+
+// أعلى ٥ من قائمة المتكررين على الرئيسية — القائمة الكاملة في شاشتها
+function renderAgentTopAbsentees() {
+  const list = frequentAbsentees();
+  const top = list.slice(0, 5);
+  return `
+    <div class="table-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:14px 14px 0;">
+        <h2 style="margin:0;">أعلى ٥ طلاب في قائمة المتكررين</h2>
+        <button class="btn btn-secondary btn-sm" onclick="goView('rpt')">القائمة الكاملة</button>
+      </div>
+      <table class="rasd-table">
+        <thead>
+          <tr><th>الطالب</th><th>الفصل</th><th>أيام الغياب</th><th>نسبة الغياب</th></tr>
+        </thead>
+        <tbody>
+          ${top.map(x => {
+            const en = getEnr(x.s.id);
+            return `<tr>
+              <td><strong>${escapeHtml(x.s.name)}</strong></td>
+              <td>${en ? 'فصل ' + escapeHtml(toAr((getCls(en.cid) || {}).name || '')) : '—'}</td>
+              <td>${toAr(x.a)}</td>
+              <td style="color:var(--red); font-weight:700;">٪${fmtDec(x.p)}</td>
+            </tr>`;
+          }).join('') || '<tr><td colspan="4">لا يوجد طلاب فوق حد التنبيه حالياً.</td></tr>'}
+        </tbody>
+      </table>
+    </div>`;
+}
+
 function renderAgentHomeInner() {
   const today = getToday();
   const list = frequentAbsentees();
   const lateClasses = (DB.classes || []).filter(c => !isClassClosed(c.id, today));
+  const pendingReopen = (DB.reopenReqs || []).filter(r => r && r.status === 'pending');
   const pendingExcuses = (DB.excuseReqs || []).filter(r => r.status === 'pending');
 
+  // نسبة الغياب في المرحلة: نفس حساب المدير، على كل فصول المرحلة المرصودة اليوم
+  const closedClasses = (DB.classes || []).filter(c => isClassClosed(c.id, today));
+  const stN = closedClasses.reduce((s, c) => s + roster(c.id).length, 0);
+  const ab = (DB.rec || []).filter(r => r.date === today && (r.st === 'غائب' || r.st === 'بعذر')).length;
+
   return `
-    ${renderActiveNoticesBanner()}
+    ${renderHomeAlertBar()}
     <h1>متابعة المرحلة (الوكيل)</h1>
+    <p class="helper-text">${formatDateAr(today)} — ما الذي عليّ الآن؟</p>
+
     <div class="kpi-grid">
-      <div class="kpi-card" style="border-inline-start-color: var(--red);">
-        <div class="field-label">طلاب فوق حد التنبيه</div>
-        <div class="kpi-value">${toAr(list.length)}</div>
-      </div>
+      ${pendingReopen.length ? `
+      <div class="kpi-card" style="border-inline-start-color: var(--turquoise);">
+        <div class="field-label">طلبات إعادة فتح منتظرة</div>
+        <div class="kpi-value">${toAr(pendingReopen.length)}</div>
+        <div class="helper-text">بانتظار قرارك: اعتماد يفتح الخانة، ورفض يُبقيها مغلقة</div>
+        <button class="btn btn-primary" style="width:100%; margin-top:8px;" onclick="goView('reopen_reqs')">راجع الطلبات</button>
+      </div>` : ''}
+
       <div class="kpi-card" style="border-inline-start-color: var(--amber);">
         <div class="field-label">فصول لم يُغلق رصدها اليوم</div>
         <div class="kpi-value">${toAr(lateClasses.length)}</div>
         <div class="helper-text">${escapeHtml(lateClasses.map(c => 'فصل ' + toAr(c.name)).join('، ') || 'جميع الفصول مرصودة')}</div>
+        <button class="btn btn-secondary" style="width:100%; margin-top:8px;" onclick="goView('rep')">تقرير الفصل والمرحلة</button>
       </div>
+
+      <div class="kpi-card" style="border-inline-start-color: var(--teal-dark);">
+        <div class="field-label">نسبة الغياب في المرحلة</div>
+        <div class="kpi-value">٪${stN ? fmtDec(ab / stN * 100) : '—'}</div>
+        <div class="helper-text">${stN ? 'من ' + toAr(stN) + ' طالباً في ' + toAr(closedClasses.length) + ' فصلاً مرصوداً اليوم' : 'لم يُرصد أي فصل اليوم بعد'}</div>
+      </div>
+
+      <div class="kpi-card" style="border-inline-start-color: var(--red);">
+        <div class="field-label">طلاب فوق حد التنبيه</div>
+        <div class="kpi-value">${toAr(list.length)}</div>
+        <div class="helper-text">الحد المقرر: ٪${toAr(DB.set.limit)}</div>
+        <button class="btn btn-secondary" style="width:100%; margin-top:8px;" onclick="goView('rpt')">قائمة المتكررين</button>
+      </div>
+
       <div class="hidden-feature kpi-card" style="border-inline-start-color: var(--turquoise);">
         <div class="field-label">طلبات أعذار أولياء الأمور</div>
         <div class="kpi-value">${toAr(pendingExcuses.length)}</div>
         <div class="helper-text">بانتظار الاعتماد</div>
       </div>
     </div>
+
+    <div class="quick-actions no-print">
+      <button class="btn btn-primary" onclick="goView('grades')">رصد الدرجات (تعديل)</button>
+      <button class="btn btn-secondary" onclick="goView('rep')">تقرير المرحلة</button>
+      <button class="btn btn-secondary" onclick="goView('cfg')">الأوزان وقواعد الرصد</button>
+    </div>
+
+    ${renderAgentTopAbsentees()}
 
     <div class="hidden-feature kpi-card">
       <h2>📩 طلبات أعذار الغياب والاستئذان الواردة من أولياء الأمور</h2>
@@ -3760,8 +3949,38 @@ function renderAgentHomeInner() {
         </table>
       </div>
     </div>
+  `;
+}
 
-    ${renderRepeatedAbsences()}
+// شاشة طلبات إعادة الفتح (تُفتح من كارت الرئيسية عند الوكيل)
+function renderReopenRequestsScreen() {
+  const all = (DB.reopenReqs || []).filter(r => r && r);
+  const done = all.filter(r => r.status !== 'pending')
+    .sort((a, b) => (b.decidedTs || 0) - (a.decidedTs || 0)).slice(0, 10);
+  return `
+    <h1>طلبات إعادة الفتح</h1>
+    <p class="helper-text">كل طلب يحتاج قراراً منك: الاعتماد يفتح الخانة، والرفض يُبقيها مغلقة.</p>
+    <div class="${state.msg && state.msg[0] === '!' ? 'error-msg' : 'ok-msg'}">${escapeHtml((state.msg || '').replace(/^!/, ''))}</div>
+    ${renderPendingReopenRequests() || '<div class="kpi-card"><div class="helper-text">لا توجد طلبات معلقة حالياً.</div></div>'}
+    ${done.length ? `
+      <div class="table-card">
+        <h3 style="padding:14px 14px 0; margin:0;">آخر الطلبات المبتوت فيها</h3>
+        <table class="rasd-table">
+          <thead>
+            <tr><th>النوع</th><th>الخانة</th><th>مقدم الطلب</th><th>القرار</th><th>بواسطة</th><th>التاريخ</th></tr>
+          </thead>
+          <tbody>
+            ${done.map(r => `<tr>
+              <td>${r.kind === 'att' ? 'حضور' : 'درجات'}</td>
+              <td>${escapeHtml(r.label || '')}</td>
+              <td>${escapeHtml(r.by || '')}</td>
+              <td>${r.status === 'approved' ? statusBadge('مُعتمد', 'green') : statusBadge('مرفوض', 'red')}</td>
+              <td>${escapeHtml(r.decidedBy || '—')}</td>
+              <td>${escapeHtml(formatDateAr(r.decidedAt || ''))}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>` : ''}
   `;
 }
 
@@ -4063,6 +4282,12 @@ function renderManagerDashboard() {
       </div>
     </div>
 
+    <div class="quick-actions no-print">
+      <button class="btn btn-primary" onclick="goView('rep')">تقارير الفصول</button>
+      <button class="btn btn-secondary" onclick="goView('tpl')">قوالب المخرجات (عرض فقط)</button>
+      <button class="btn btn-secondary" onclick="goView('rpt')">المتكررون والتدخل المبكر</button>
+    </div>
+
     <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap:16px; margin-top:16px;">
       <div class="kpi-card">
         <h2>نسبة الغياب لكل فصل (الترم)</h2>
@@ -4098,12 +4323,82 @@ function renderManagerDashboard() {
 }
 
 // =========================================================================
-// 6. شاشات مسؤول النظام (الطلاب + النقل والترقية + الأرشيف + إعادة فتح اليوم)
+// 6. شاشات مسؤول النظام (الرئيسية + الطلاب + النقل والترقية + الأرشيف + إعادة فتح اليوم)
 // =========================================================================
+
+// رئيسية مسؤول النظام: لوحة حالة فوق جدول الطلاب والفصول (ملف التصميم: الرئيسية لكل دور)
+function renderAdminHome() {
+  const today = getToday();
+  const users = DB.users || [];
+  const activeStudents = (DB.students || []).filter(s => s.st === 'نشط');
+  const archivedStudents = (DB.students || []).filter(s => s.st === 'مؤرشف');
+  const countRole = r => users.filter(u => u && u.role === r && u.active !== false).length;
+  const initialPw = users.filter(u => u && u.mustChangePw).length;
+  const bd = backupDueInfo();
+  const pend = (DB.reopenReqs || []).filter(r => r && r.status === 'pending');
+  const pendToday = pend.filter(r => r.at === today);
+
+  return `
+    ${renderHomeAlertBar()}
+    <div>
+      <h1>الرئيسية — حالة النظام</h1>
+      <p class="helper-text">${formatDateAr(today)} — ما الذي يحتاج تصرفاً الآن؟</p>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="field-label">حالة الفصول والطلاب</div>
+        <div class="kpi-value">${toAr((DB.classes || []).length)} فصل</div>
+        <div class="helper-text">طلاب نشطون: <strong>${toAr(activeStudents.length)}</strong> — في الأرشيف: <strong>${toAr(archivedStudents.length)}</strong></div>
+        <button class="btn btn-secondary btn-sm" style="margin-top:8px;" onclick="goView('stu')">الفصول والطلاب</button>
+      </div>
+
+      <div class="kpi-card" style="border-inline-start-color: var(--turquoise);">
+        <div class="field-label">الحسابات</div>
+        <div class="kpi-value">${toAr(countRole('teacher') + countRole('agent') + countRole('manager'))}</div>
+        <div class="helper-text">معلمون: ${toAr(countRole('teacher'))} — وكلاء: ${toAr(countRole('agent'))} — مديرون: ${toAr(countRole('manager'))}</div>
+        <div class="${initialPw ? 'error-msg' : 'helper-text'}">على كلمة المرور الأولية: <strong>${toAr(initialPw)}</strong></div>
+        <button class="btn btn-secondary btn-sm" style="margin-top:8px;" onclick="goView('staff')">المعلمون والمستخدمون</button>
+      </div>
+
+      <div class="kpi-card" style="border-inline-start-color:${bd.due ? 'var(--red)' : 'var(--green)'};">
+        <div class="field-label">آخر نسخة احتياطية</div>
+        <div class="kpi-value" style="font-size:26px;">${bd.last ? 'منذ ' + toAr(bd.days) + ' يوماً' : 'لا توجد نسخة'}</div>
+        <div class="helper-text">${bd.last ? 'آخر نسخة: ' + escapeHtml(formatDateAr(bd.last)) : 'لم تُؤخذ نسخة احتياطية بعد على هذا النظام'}</div>
+        <button class="btn btn-primary btn-sm" style="margin-top:8px;" onclick="downloadJSONBackup()">أخذ نسخة الآن</button>
+      </div>
+
+      <div class="kpi-card" style="border-inline-start-color: var(--amber);">
+        <div class="field-label">طلبات إعادة فتح اليوم</div>
+        <div class="kpi-value">${toAr(pendToday.length)}</div>
+        <div class="helper-text">إجمالي الطلبات المعلقة: ${toAr(pend.length)}</div>
+        <button class="btn btn-secondary btn-sm" style="margin-top:8px;" onclick="goView('reopen')">إعادة فتح رصد اليوم</button>
+      </div>
+    </div>
+
+    <div class="quick-actions no-print">
+      <button class="btn btn-primary" onclick="focusAddStudentCard()">إضافة طالب</button>
+      <button class="btn btn-secondary" onclick="goView('school')">الفصول والمواد والمدرسة</button>
+      <button class="btn btn-secondary" onclick="goView('staff')">المعلمون والمستخدمون</button>
+    </div>
+
+    ${renderAdminStudentsInner({ hideBackupBanner: true })}
+  `;
+}
+
+function focusAddStudentCard() {
+  const el = document.getElementById('add-stu-card');
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const inp = document.getElementById('a_nm');
+    if (inp) setTimeout(() => inp.focus(), 350);
+  }
+}
 function renderAdminStudents() {
   return renderPendingReopenRequests() + renderAdminStudentsInner();
 }
-function renderAdminStudentsInner() {
+function renderAdminStudentsInner(opts) {
+  const hideBackupBanner = !!(opts && opts.hideBackupBanner);
   const today = getToday();
   const fullRo = roster(state.cid);
   const startIdx = (state.stuPage - 1) * state.pageSize;
@@ -4112,7 +4407,7 @@ function renderAdminStudentsInner() {
   const bd = backupDueInfo();
 
   return `
-    ${bd.due ? `
+    ${bd.due && !hideBackupBanner ? `
       <div class="kpi-card no-print" style="border-inline-start-color:var(--red); background:#fff8f7;">
         <strong>🔔 تنبيه دوري:</strong>
         ${bd.last ? `آخر نسخة احتياطية كانت بتاريخ ${formatDateAr(bd.last)} (منذ ${toAr(bd.days)} يوماً).` : 'لم تُؤخذ نسخة احتياطية بعد.'}
@@ -4177,7 +4472,7 @@ function renderAdminStudentsInner() {
     </div>
 
     <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap:16px; margin-top:20px;">
-      <div class="kpi-card">
+      <div class="kpi-card" id="add-stu-card">
         <h2>إضافة طالب جديد</h2>
         <div class="form-group">
           <label>اسم الطالب <span class="required-star">*</span></label>
